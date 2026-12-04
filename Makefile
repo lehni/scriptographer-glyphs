@@ -17,12 +17,14 @@ all: $(BUNDLE)
 
 $(BUNDLE): $(SOURCES) $(wildcard src/*.h) js/glyphs.js vendor/acorn.js \
 		vendor/paper-hosted.js vendor/scriptographer.js resources/Info.plist \
+		resources/paper-js.png \
 		$(shell find examples -type f | sed 's/ /\\ /g')
 	rm -rf $(BUNDLE)
 	mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Resources
 	clang $(FLAGS) -bundle $(FRAMEWORKS) $(SOURCES) \
 		-o $(BUNDLE)/Contents/MacOS/Scriptographer
 	cp resources/Info.plist $(BUNDLE)/Contents/
+	cp resources/paper-js.png $(BUNDLE)/Contents/Resources/
 	cp js/glyphs.js vendor/acorn.js vendor/paper-hosted.js \
 		vendor/scriptographer.js $(BUNDLE)/Contents/Resources/
 	cp -R examples $(BUNDLE)/Contents/Resources/Examples

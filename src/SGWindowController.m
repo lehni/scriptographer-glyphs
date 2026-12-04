@@ -7,24 +7,12 @@
 #import "SGConsoleController.h"
 #import "SGRuntime.h"
 #import "SGScript.h"
+#import "SGScriptFolders.h"
 #import <GlyphsCore/GlyphsCore.h>
 #import <GlyphsApp/GlyphsApp.h>
 
-// The folders the user added, by path:
-static NSString *const foldersKey = @"Scriptographer Folders";
 // How deep the tree lists folders:
 static const NSUInteger maxDepth = 8;
-
-// A scripts folder at the top of the tree.
-@interface SGFolder : NSObject
-@property (nonatomic, copy) NSString *name;
-@property (nonatomic, copy) NSURL *url;
-// The Examples: their scripts can't be changed, and nothing goes in them.
-@property (nonatomic) BOOL isSealed;
-@end
-
-@implementation SGFolder
-@end
 
 // The tree, which gives Return and ⌘E to its controller, as Scriptographer's
 // did.
@@ -142,39 +130,10 @@ static const NSUInteger maxDepth = 8;
 
 #pragma mark - Folders
 
-- (NSURL *)myScriptsURL {
-	NSURL *support = [[NSFileManager.defaultManager
-			URLsForDirectory:NSApplicationSupportDirectory
-			inDomains:NSUserDomainMask] firstObject];
-	return [support URLByAppendingPathComponent:@"Scriptographer/Scripts"
-			isDirectory:YES];
-}
-
-// The Examples, sealed in the plugin, My Scripts, made on first use, and the
-// folders the user added:
+// The folders that show, in their order:
 - (NSArray<SGFolder *> *)loadFolders {
-	NSMutableArray *folders = [NSMutableArray array];
-	SGFolder *examples = [[SGFolder alloc] init];
-	examples.name = @"Examples";
-	examples.url = [[NSBundle bundleForClass:[self class]]
-			URLForResource:@"Examples" withExtension:nil];
-	examples.isSealed = YES;
-	[folders addObject:examples];
-	NSURL *myScripts = [self myScriptsURL];
-	[NSFileManager.defaultManager createDirectoryAtURL:myScripts
-			withIntermediateDirectories:YES attributes:nil error:nil];
-	SGFolder *mine = [[SGFolder alloc] init];
-	mine.name = @"My Scripts";
-	mine.url = myScripts;
-	[folders addObject:mine];
-	for (NSString *path in [NSUserDefaults.standardUserDefaults
-			stringArrayForKey:foldersKey]) {
-		SGFolder *folder = [[SGFolder alloc] init];
-		folder.url = [NSURL fileURLWithPath:path isDirectory:YES];
-		folder.name = folder.url.lastPathComponent;
-		[folders addObject:folder];
-	}
-	return folders;
+	return [[SGScriptFolders load] filteredArrayUsingPredicate:
+			[NSPredicate predicateWithFormat:@"isVisible == YES"]];
 }
 
 - (NSURL *)itemForURL:(NSURL *)url {
@@ -299,12 +258,18 @@ static const NSUInteger maxDepth = 8;
 }
 
 // Where new scripts and folders go: the selected folder, or the selected
-// script's, unless sealed, then My Scripts:
+// script's, unless sealed, then the first folder that isn't, or else My
+// Scripts:
 - (NSURL *)targetFolder {
 	id item = [self selectedItem];
 	SGFolder *folder = [self folderOf:item];
-	if (!item || folder.isSealed)
-		return [self myScriptsURL];
+	if (!item || folder.isSealed) {
+		for (SGFolder *folder in _folders) {
+			if (!folder.isSealed)
+				return folder.url;
+		}
+		return [SGScriptFolders myScriptsURL];
+	}
 	if ([item isKindOfClass:[SGFolder class]])
 		return [item url];
 	return [_children objectForKey:item] ? item
@@ -399,44 +364,89 @@ static const NSUInteger maxDepth = 8;
 	[[SGConsoleController sharedController] toggle];
 }
 
-- (void)addFolder:(id)sender {
-	NSOpenPanel *panel = [NSOpenPanel openPanel];
-	panel.canChooseFiles = NO;
-	panel.canChooseDirectories = YES;
-	panel.prompt = @"Add";
-	if ([panel runModal] == NSModalResponseOK) {
-		NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-		NSMutableArray *paths = [[defaults stringArrayForKey:foldersKey]
-				mutableCopy] ?: [NSMutableArray array];
-		if (![paths containsObject:panel.URL.path])
-			[paths addObject:panel.URL.path];
-		[defaults setObject:paths forKey:foldersKey];
+- (void)manageFolders:(id)sender {
+	if ([SGScriptFolders edit])
 		[self reloadScripts];
-	}
-}
-
-// Removes the selected folder that the user added from the tree, not from
-// the disk:
-- (void)removeFolder:(id)sender {
-	SGFolder *folder = [self selectedItem];
-	if ([self isAddedFolder:folder]) {
-		NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-		NSMutableArray *paths = [[defaults stringArrayForKey:foldersKey]
-				mutableCopy];
-		[paths removeObject:folder.url.path];
-		[defaults setObject:paths forKey:foldersKey];
-		[self reloadScripts];
-	}
-}
-
-- (BOOL)isAddedFolder:(id)item {
-	return [item isKindOfClass:[SGFolder class]]
-			&& [_folders indexOfObject:item] >= 2;
 }
 
 - (void)openReference:(id)sender {
 	[NSWorkspace.sharedWorkspace openURL:
-			[NSURL URLWithString:@"https://paperjs.org/reference/"]];
+			[NSURL URLWithString:@"https://paperjs.org/reference/global/"]];
+}
+
+// As VectorCraft's, after the original Scriptographer's: the Paper.js logo,
+// the version that scripts run with, who made it, and links:
+- (void)showAbout:(id)sender {
+	NSBundle *bundle = [NSBundle bundleForClass:[self class]];
+	NSImageView *logo = [NSImageView imageViewWithImage:[[NSImage alloc]
+			initWithContentsOfURL:[bundle URLForResource:@"paper-js"
+				withExtension:@"png"]]];
+	[logo.widthAnchor constraintEqualToConstant:96].active = YES;
+	[logo.heightAnchor constraintEqualToConstant:96].active = YES;
+	NSBox *tile = [[NSBox alloc] init];
+	tile.boxType = NSBoxCustom;
+	tile.fillColor = NSColor.whiteColor;
+	tile.borderWidth = 0;
+	tile.cornerRadius = 8;
+	tile.contentViewMargins = NSMakeSize(6, 6);
+	tile.contentView = logo;
+
+	NSTextField *title = [NSTextField labelWithString:@"Scriptographer"];
+	title.font = [NSFont systemFontOfSize:22 weight:NSFontWeightSemibold];
+	NSMutableArray *lines = [NSMutableArray arrayWithArray:@[
+		title,
+		[NSTextField labelWithString:[NSString stringWithFormat:
+				@"Scripting with Paper.js %@", [self paperVersion]]],
+		[NSTextField labelWithString:
+				@"Paper.js by Jürg Lehni and Jonathan Puckey"]
+	]];
+	for (NSString *url in @[@"https://paperjs.org",
+			@"https://scriptographer.org"]) {
+		NSButton *link = [NSButton buttonWithTitle:@"" target:self
+				action:@selector(openLink:)];
+		link.bordered = NO;
+		link.toolTip = url;
+		link.attributedTitle = [[NSAttributedString alloc] initWithString:
+				[url substringFromIndex:@"https://".length] attributes:@{
+					NSForegroundColorAttributeName: NSColor.linkColor
+				}];
+		[lines addObject:link];
+	}
+	NSStackView *text = [NSStackView stackViewWithViews:lines];
+	text.orientation = NSUserInterfaceLayoutOrientationVertical;
+	text.alignment = NSLayoutAttributeLeading;
+	[text setCustomSpacing:8 afterView:lines[1]];
+	[text setCustomSpacing:8 afterView:lines[2]];
+
+	NSAlert *alert = [[NSAlert alloc] init];
+	alert.messageText = @"About Scriptographer";
+	alert.icon = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
+	NSStackView *body = [NSStackView stackViewWithViews:@[tile, text]];
+	body.alignment = NSLayoutAttributeTop;
+	body.spacing = 16;
+	body.frame = NSMakeRect(0, 0, body.fittingSize.width,
+			body.fittingSize.height);
+	alert.accessoryView = body;
+	[alert addButtonWithTitle:@"Close"];
+	[alert runModal];
+}
+
+- (void)openLink:(NSButton *)sender {
+	[NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:sender.toolTip]];
+}
+
+// The version in the header of the Paper.js that the plugin bundles:
+- (NSString *)paperVersion {
+	NSURL *url = [[NSBundle bundleForClass:[self class]]
+			URLForResource:@"paper-hosted" withExtension:@"js"];
+	NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:url
+			error:nil];
+	NSString *header = [[NSString alloc] initWithData:[file
+			readDataOfLength:200] encoding:NSUTF8StringEncoding];
+	NSRange range = [header rangeOfString:@"(?<=Paper\\.js v)\\S+"
+			options:NSRegularExpressionSearch];
+	return range.location != NSNotFound
+			? [header substringWithRange:range] : @"";
 }
 
 // The tool script's options, its `onEditOptions`, as a double-click on its
@@ -448,8 +458,6 @@ static const NSUInteger maxDepth = 8;
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
 	if (item.action == @selector(editToolOptions:))
 		return [SGRuntime sharedRuntime].toolScript != nil;
-	if (item.action == @selector(removeFolder:))
-		return [self isAddedFolder:[self selectedItem]];
 	return [super validateMenuItem:item];
 }
 
@@ -526,18 +534,18 @@ static const NSUInteger maxDepth = 8;
 	[self setContentViews:@[scriptsScroll] buttons:buttons];
 }
 
-// The panel's menu: the folders, and the reference.
+// The panel's menu, as VectorCraft's, with the tool's options, which it
+// opens from the tool's button instead:
 - (void)addMenuItems:(NSMenu *)menu {
-	[menu addItemWithTitle:@"Add Folder…" action:@selector(addFolder:)
-			keyEquivalent:@""].target = self;
-	[menu addItemWithTitle:@"Remove Folder" action:@selector(removeFolder:)
-			keyEquivalent:@""].target = self;
+	[menu addItemWithTitle:@"Manage Script Folders…"
+			action:@selector(manageFolders:) keyEquivalent:@""].target = self;
+	[menu addItemWithTitle:@"Paper.js Reference…"
+			action:@selector(openReference:) keyEquivalent:@""].target = self;
+	[menu addItemWithTitle:@"About Scriptographer…"
+			action:@selector(showAbout:) keyEquivalent:@""].target = self;
 	[menu addItem:[NSMenuItem separatorItem]];
 	[menu addItemWithTitle:@"Tool Options…" action:@selector(editToolOptions:)
 			keyEquivalent:@""].target = self;
-	[menu addItem:[NSMenuItem separatorItem]];
-	[menu addItemWithTitle:@"Paper.js Reference"
-			action:@selector(openReference:) keyEquivalent:@""].target = self;
 }
 
 #pragma mark - NSOutlineViewDataSource
