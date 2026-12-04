@@ -150,22 +150,35 @@ static const NSUInteger maxLines = 1000;
 	_lineCount = 0;
 }
 
-// Return goes to a new line as usual, and runs the line it ends. The text
-// stays, to run lines again.
-- (BOOL)textView:(NSTextView *)textView doCommandBySelector:(SEL)selector {
-	if (selector != @selector(insertNewline:))
-		return NO;
-	NSString *text = textView.string;
-	NSUInteger cursor = textView.selectedRange.location;
-	NSRange line = [text lineRangeForRange:NSMakeRange(cursor, 0)];
-	NSString *code = [[text substringWithRange:NSMakeRange(line.location,
-			cursor - line.location)] stringByTrimmingCharactersInSet:
-				NSCharacterSet.whitespaceCharacterSet];
-	[textView insertNewlineIgnoringFieldEditor:nil];
+- (void)run:(NSString *)code {
+	code = [code stringByTrimmingCharactersInSet:
+			NSCharacterSet.whitespaceAndNewlineCharacterSet];
 	if (code.length) {
 		[self appendLine:[@"> " stringByAppendingString:code]];
 		[[SGRuntime sharedRuntime] evaluate:code];
 	}
+}
+
+// Return goes to a new line as usual, and runs the line it ends, ⌘Return runs
+// the selection, or all of it, as in all hosts. The text stays, to run it
+// again. ⌘Return isn't a text command, so it's told by its event:
+- (BOOL)textView:(NSTextView *)textView doCommandBySelector:(SEL)selector {
+	NSEvent *event = NSApp.currentEvent;
+	NSString *text = textView.string;
+	NSRange selection = textView.selectedRange;
+	if (event.type == NSEventTypeKeyDown
+			&& (event.modifierFlags & NSEventModifierFlagCommand)
+			&& [event.charactersIgnoringModifiers isEqualToString:@"\r"]) {
+		[self run:selection.length ? [text substringWithRange:selection] : text];
+		return YES;
+	}
+	if (selector != @selector(insertNewline:))
+		return NO;
+	NSRange line = [text lineRangeForRange:NSMakeRange(selection.location, 0)];
+	NSString *code = [text substringWithRange:NSMakeRange(line.location,
+			selection.location - line.location)];
+	[textView insertNewlineIgnoringFieldEditor:nil];
+	[self run:code];
 	return YES;
 }
 
