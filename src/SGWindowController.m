@@ -602,9 +602,9 @@ static const NSUInteger maxDepth = 8;
 		cell.textField.stringValue = [item lastPathComponent];
 		symbol = @"folder";
 	} else {
+		// Scripts with their extension, as Scriptographer lists them:
 		NSURL *url = item;
-		cell.textField.stringValue =
-				url.lastPathComponent.stringByDeletingPathExtension;
+		cell.textField.stringValue = url.lastPathComponent;
 		// Tool scripts have a pencil:
 		cell.isActiveTool = [url isEqual:runtime.toolScript.url];
 		cell.isRunning = [runtime isScriptRunningAtURL:url];
