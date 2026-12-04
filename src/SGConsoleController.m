@@ -64,6 +64,7 @@ static const NSUInteger maxLines = 1000;
 			size:NSMakeSize(420, 300)];
 	if (self) {
 		[self setupViews];
+		[self catchCommandReturn];
 		__weak SGConsoleController *weakSelf = self;
 		SGRuntime *runtime = [SGRuntime sharedRuntime];
 		runtime.printHandler = ^(NSString *line) {
@@ -159,21 +160,36 @@ static const NSUInteger maxLines = 1000;
 	}
 }
 
-// Return goes to a new line as usual, and runs the line it ends, ⌘Return runs
-// the selection, or all of it, as in all hosts. The text stays, to run it
-// again. ⌘Return isn't a text command, so it's told by its event:
+// ⌘Return runs the selection, or all of it, as in all hosts. Glyphs' views
+// take ⌘Return before the input sees it, so it's caught before them, while
+// the input has the focus:
+- (void)catchCommandReturn {
+	__weak SGConsoleController *weakSelf = self;
+	[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+			handler:^NSEvent *(NSEvent *event) {
+		SGConsoleController *controller = weakSelf;
+		NSTextView *input = controller ? controller->_inputView : nil;
+		BOOL isCommandReturn = (event.modifierFlags
+					& NSEventModifierFlagDeviceIndependentFlagsMask)
+					== NSEventModifierFlagCommand
+				&& [@[@"\r", @"\x03"] containsObject:
+					event.charactersIgnoringModifiers];
+		if (!isCommandReturn || !input || event.window.firstResponder != input)
+			return event;
+		NSRange selection = input.selectedRange;
+		[controller run:selection.length
+				? [input.string substringWithRange:selection] : input.string];
+		return nil;
+	}];
+}
+
+// Return goes to a new line as usual, and runs the line it ends. The text
+// stays, to run it again:
 - (BOOL)textView:(NSTextView *)textView doCommandBySelector:(SEL)selector {
-	NSEvent *event = NSApp.currentEvent;
-	NSString *text = textView.string;
-	NSRange selection = textView.selectedRange;
-	if (event.type == NSEventTypeKeyDown
-			&& (event.modifierFlags & NSEventModifierFlagCommand)
-			&& [event.charactersIgnoringModifiers isEqualToString:@"\r"]) {
-		[self run:selection.length ? [text substringWithRange:selection] : text];
-		return YES;
-	}
 	if (selector != @selector(insertNewline:))
 		return NO;
+	NSString *text = textView.string;
+	NSRange selection = textView.selectedRange;
 	NSRange line = [text lineRangeForRange:NSMakeRange(selection.location, 0)];
 	NSString *code = [text substringWithRange:NSMakeRange(line.location,
 			selection.location - line.location)];
