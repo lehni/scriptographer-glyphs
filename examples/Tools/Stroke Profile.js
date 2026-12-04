@@ -129,15 +129,19 @@ function getSkeleton() {
 	return skeleton;
 }
 
-// Makes the path the skeleton that the tool edits:
+// Makes the path the skeleton that the tool edits. It's fully selected, so the
+// app shows its points and handles, and the tool draws only the stops:
 function edit(path) {
-	if (skeleton && skeleton !== path)
+	if (skeleton && skeleton !== path) {
 		skeleton.onDraw = null;
+		skeleton.fullySelected = false;
+	}
 	skeleton = path;
 	selected = null;
 	if (path) {
 		loadStops(path);
 		path.onDraw = drawStops;
+		path.fullySelected = true;
 	}
 	updatePalette();
 }
@@ -250,42 +254,6 @@ function drawMarker(ctx, matrix, pen, stop, isSelected) {
 	drawSquare(center + minor, size * 2 / 3, angle);
 }
 
-// Draws the skeleton's line, points and handles, which the app may hide while
-// the tool is active, or draw the effect in their place:
-function drawSegments(ctx, matrix) {
-	ctx.lineWidth = 1;
-	ctx.strokeStyle = '#222';
-	ctx.beginPath();
-	skeleton.curves.forEach(function(curve) {
-		var point1 = matrix.transform(curve.point1),
-			handle1 = matrix.transform(curve.point1 + curve.handle1),
-			handle2 = matrix.transform(curve.point2 + curve.handle2),
-			point2 = matrix.transform(curve.point2);
-		if (!curve.index)
-			ctx.moveTo(point1.x, point1.y);
-		ctx.bezierCurveTo(handle1.x, handle1.y, handle2.x, handle2.y,
-				point2.x, point2.y);
-	});
-	ctx.stroke();
-	ctx.strokeStyle = ctx.fillStyle = '#222';
-	skeleton.segments.forEach(function(segment) {
-		var point = matrix.transform(segment.point);
-		[segment.handleIn, segment.handleOut].forEach(function(handle) {
-			if (!handle.isZero()) {
-				var end = matrix.transform(segment.point + handle);
-				ctx.beginPath();
-				ctx.moveTo(point.x, point.y);
-				ctx.lineTo(end.x, end.y);
-				ctx.stroke();
-				ctx.beginPath();
-				ctx.arc(end.x, end.y, 2.5, 0, 2 * Math.PI);
-				ctx.fill();
-			}
-		});
-		ctx.fillRect(point.x - 3, point.y - 3, 6, 6);
-	});
-}
-
 // The skeleton's draw handler: the context is in the skeleton's coordinates,
 // and the markers draw in the view's points, with the matrix to them:
 function drawStops(event) {
@@ -296,7 +264,6 @@ function drawStops(event) {
 		return;
 	loadStops(skeleton);
 	matrix.inverted().applyToContext(ctx);
-	drawSegments(ctx, matrix);
 	if (values.showStops) {
 		(skeleton.strokeProfile || []).forEach(function(stop, index) {
 			drawMarker(ctx, matrix, getPen(stop.offset, getFullStop(stop)),

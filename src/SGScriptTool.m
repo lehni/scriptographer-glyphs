@@ -77,11 +77,81 @@
 	return _icon;
 }
 
-// The scripts' overlays, over the layer, in its coordinates:
+// The paths that scripts selected, with their nodes, and the handles of the
+// selected segments with the lines to them, while the tool hides Glyphs' own.
+// Then the scripts' overlays over them, in the layer's coordinates:
 - (void)drawForegroundForLayer:(GSLayer *)layer options:(NSDictionary *)options {
 	double scale = [options[@"Scale"] doubleValue] ?: 1;
+	// Not of locked paths, as what effects draw, which can't be edited:
+	for (GSShape *shape in layer.shapes) {
+		if ([shape isKindOfClass:[GSPath class]] && !shape.locked)
+			[self drawSelectionOfPath:(GSPath *)shape layer:layer scale:scale];
+	}
 	[[SGRuntime sharedRuntime] drawOverlaysInContext:
 			NSGraphicsContext.currentContext.CGContext scale:scale];
+}
+
+- (void)drawSelectionOfPath:(GSPath *)path layer:(GSLayer *)layer
+		scale:(double)scale {
+	NSArray<GSNode *> *nodes = path.nodes;
+	NSUInteger count = nodes.count;
+	BOOL isPathSelected = [layer selectionContainsObject:path];
+	BOOL (^isSelected)(NSInteger) = ^BOOL(NSInteger i) {
+		return isPathSelected || [layer selectionContainsObject:nodes[i]];
+	};
+	BOOL hasSelection = NO;
+	for (NSUInteger i = 0; i < count && !hasSelection; i++)
+		hasSelection = isSelected(i);
+	if (!hasSelection)
+		return;
+	// A handle shows when it or its node is selected, the node being the
+	// next on-curve one in the direction away from the other handle:
+	NSMutableIndexSet *handles = [NSMutableIndexSet indexSet];
+	NSBezierPath *lines = [NSBezierPath bezierPath];
+	for (NSUInteger i = 0; i < count; i++) {
+		if (nodes[i].type != GSNodeTypeOffCurve)
+			continue;
+		NSInteger step = nodes[(i + count - 1) % count].type
+				== GSNodeTypeOffCurve ? 1 : -1;
+		NSUInteger node = (i + count + step) % count;
+		if (isSelected(i) || isSelected(node)) {
+			[handles addIndex:i];
+			[lines moveToPoint:nodes[node].position];
+			[lines lineToPoint:nodes[i].position];
+		}
+	}
+	[[NSColor colorWithWhite:0.7 alpha:1] setStroke];
+	lines.lineWidth = 1 / scale;
+	[lines stroke];
+	for (NSUInteger i = 0; i < count; i++) {
+		if (nodes[i].type != GSNodeTypeOffCurve || [handles containsIndex:i])
+			[self drawKnobOfNode:nodes[i] selected:isSelected(i) scale:scale];
+	}
+}
+
+// A knob as Glyphs draws them, whose own drawing only works in its tools:
+// corners blue squares, smooth nodes green circles, handles small circles,
+// white unless selected, in the view's points:
+- (void)drawKnobOfNode:(GSNode *)node selected:(BOOL)selected
+		scale:(double)scale {
+	BOOL isHandle = node.type == GSNodeTypeOffCurve;
+	BOOL isSmooth = node.connection != GSNodeConnectionSharp;
+	CGFloat size = (isHandle ? 5 : 6.5) / scale;
+	NSPoint point = node.position;
+	NSRect rect = NSMakeRect(point.x - size / 2, point.y - size / 2, size, size);
+	NSBezierPath *knob = isHandle || isSmooth
+			? [NSBezierPath bezierPathWithOvalInRect:rect]
+			: [NSBezierPath bezierPathWithRect:rect];
+	NSColor *color = isHandle
+			? [NSColor colorWithWhite:0.25 alpha:1]
+			: isSmooth
+				? [NSColor colorWithSRGBRed:0.3 green:0.69 blue:0.43 alpha:1]
+				: [NSColor colorWithSRGBRed:0.29 green:0.48 blue:0.79 alpha:1];
+	[(selected ? color : NSColor.whiteColor) setFill];
+	[knob fill];
+	[color setStroke];
+	knob.lineWidth = 1 / scale;
+	[knob stroke];
 }
 
 - (NSString *)trigger {
