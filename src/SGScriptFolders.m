@@ -87,6 +87,15 @@ static NSString *const legacyFoldersKey = @"Scriptographer Folders";
 	[defaults removeObjectForKey:legacyFoldersKey];
 }
 
++ (void)setName:(NSString *)name ofFolderAtURL:(NSURL *)url {
+	NSArray<SGFolder *> *folders = [self load];
+	for (SGFolder *folder in folders) {
+		if (!folder.isSealed && [folder.url.path isEqualToString:url.path])
+			folder.name = name;
+	}
+	[self save:folders];
+}
+
 #pragma mark - Dialog
 
 + (BOOL)edit {
@@ -96,7 +105,7 @@ static NSString *const legacyFoldersKey = @"Scriptographer Folders";
 }
 
 - (BOOL)run {
-	_panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 600, 160)
+	_panel = [[NSPanel alloc] initWithContentRect:NSZeroRect
 			styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered
 			defer:NO];
 	_panel.title = @"Script Folders";
@@ -104,7 +113,6 @@ static NSString *const legacyFoldersKey = @"Scriptographer Folders";
 	_grid.rowSpacing = 6;
 	_grid.columnSpacing = 8;
 	_grid.yPlacement = NSGridCellPlacementCenter;
-	[self updateRows];
 
 	NSButton *add = [NSButton buttonWithTitle:@"Add Folder…" target:self
 			action:@selector(addFolder:)];
@@ -114,19 +122,22 @@ static NSString *const legacyFoldersKey = @"Scriptographer Folders";
 	NSButton *ok = [NSButton buttonWithTitle:@"OK" target:self
 			action:@selector(confirm:)];
 	ok.keyEquivalent = @"\r";
+	// Add Folder… goes with the list, the dialog's buttons below it:
 	NSStackView *buttons = [[NSStackView alloc] init];
-	[buttons addView:add inGravity:NSStackViewGravityLeading];
 	[buttons addView:cancel inGravity:NSStackViewGravityTrailing];
 	[buttons addView:ok inGravity:NSStackViewGravityTrailing];
 
-	NSStackView *content = [NSStackView stackViewWithViews:@[_grid, buttons]];
+	NSStackView *content = [NSStackView stackViewWithViews:@[_grid, add,
+			buttons]];
 	content.orientation = NSUserInterfaceLayoutOrientationVertical;
 	content.alignment = NSLayoutAttributeLeading;
-	content.spacing = 16;
+	content.spacing = 12;
+	[content setCustomSpacing:24 afterView:add];
 	content.edgeInsets = NSEdgeInsetsMake(20, 20, 20, 20);
 	[buttons.widthAnchor constraintEqualToAnchor:content.widthAnchor
 			constant:-40].active = YES;
 	_panel.contentView = content;
+	[self updateRows];
 	[_panel center];
 	BOOL isConfirmed = [NSApp runModalForWindow:_panel] == NSModalResponseOK;
 	[_panel orderOut:nil];
@@ -189,6 +200,8 @@ static NSString *const legacyFoldersKey = @"Scriptographer Folders";
 					enabled:!folder.isSealed]
 		]];
 	}
+	// The panel fits its rows, also as they're added and removed:
+	[_panel setContentSize:_panel.contentView.fittingSize];
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {

@@ -45,6 +45,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)shouldStopScript:(nullable SGScript *)script;
 // Stops a script, as one that hangs is when the user asks:
 - (void)stopScript:(SGScript *)script;
+// Stops the script at `url`, which hears it first, `onStop`:
+- (void)stopScriptAtURL:(NSURL *)url;
 // Stops every script and the console, as VectorCraft's Stop does:
 - (void)stopAllScripts;
 // Calls the handler of every script that has it, `onEditOptions`…:

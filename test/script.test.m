@@ -5,6 +5,7 @@
 #import <Cocoa/Cocoa.h>
 #import "../src/SGScript.h"
 #import "../src/SGRuntime.h"
+#import "../src/SGScriptFolders.h"
 #import <GlyphsCore/GlyphsCore.h>
 #import <netinet/in.h>
 #import <CommonCrypto/CommonDigest.h>
@@ -404,6 +405,21 @@ int main(void) {
 		[output removeAllObjects];
 		[runtime stopAllScripts];
 		CHECK([output isEqualToArray:(@[@"kept stops"])]);
+		[output removeAllObjects];
+		// Script folders are renamed in the list, not on disk:
+		SGFolder *mine = [SGScriptFolders load][1];
+		[SGScriptFolders setName:@"Mine" ofFolderAtURL:mine.url];
+		CHECK([[SGScriptFolders load][1].name isEqualToString:@"Mine"]
+				&& [NSFileManager.defaultManager fileExistsAtPath:mine.url.path]);
+		[SGScriptFolders setName:mine.name ofFolderAtURL:mine.url];
+		// The tree's Stop stops one script, which hears it too:
+		[runtime runScriptAtURL:kept];
+		[runtime runScriptAtURL:other];
+		[runtime stopScriptAtURL:other];
+		CHECK([output isEqualToArray:(@[@"other stops"])]);
+		CHECK([runtime isScriptRunningAtURL:kept]
+				&& ![runtime isScriptRunningAtURL:other]);
+		[runtime stopAllScripts];
 		[output removeAllObjects];
 
 		// Imports: PaperScript from .pjs files, JavaScript from others, each

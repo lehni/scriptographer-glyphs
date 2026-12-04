@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<SGFolder *> *)load;
 // Where scripts go by default, made on first use:
 + (NSURL *)myScriptsURL;
+// Renames a folder in the list, not on disk, as the dialog does:
++ (void)setName:(NSString *)name ofFolderAtURL:(NSURL *)url;
 // Script Folders, modal, which returns whether it changed the folders:
 + (BOOL)edit;
 

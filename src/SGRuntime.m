@@ -502,6 +502,10 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 		_stateHandler();
 }
 
+- (void)stopScriptAtURL:(NSURL *)url {
+	[self stopScript:_scripts[url.path] notify:YES];
+}
+
 - (void)stopAllScripts {
 	for (SGScript *script in _scripts.allValues)
 		[self stopScript:script notify:YES];
