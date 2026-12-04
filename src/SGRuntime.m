@@ -188,6 +188,28 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 	return YES;
 }
 
+// Sets the path's nodes, moving them in place when it can. When the script only
+// keeps the on-curve nodes, these keep their connections, as set in Glyphs,
+// like VectorCraft's anchors keep their kinds. Closing or opening the path
+// moves its first node, so then the nodes are new:
+- (void)setNodes:(NSArray<NSNumber *> *)values closed:(BOOL)closed
+		ofPath:(GSPath *)path {
+	BOOL keepsNodes = path.closed == closed;
+	if (keepsNodes && [self movePath:path nodes:values])
+		return;
+	NSArray<GSNode *> *nodes = [self nodesFromValues:values];
+	NSPredicate *isOnCurve = [NSPredicate predicateWithFormat:@"type != %d",
+			GSNodeTypeOffCurve];
+	NSArray<GSNode *> *before = [path.nodes filteredArrayUsingPredicate:isOnCurve];
+	NSArray<GSNode *> *after = [nodes filteredArrayUsingPredicate:isOnCurve];
+	if (keepsNodes && before.count == after.count) {
+		for (NSUInteger i = 0; i < after.count; i++)
+			after[i].connection = before[i].connection;
+	}
+	path.nodes = nodes;
+	path.closed = closed;
+}
+
 // The path's value of `key`, or '' to remove it:
 - (void)setString:(NSString *)string forKey:(NSString *)key
 		ofPath:(GSPath *)path {
@@ -318,10 +340,7 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 				[layer removeShape:path];
 			}
 		} else if (path) {
-			if (![self movePath:path nodes:values])
-				path.nodes = [self nodesFromValues:values];
-			if (path.closed != closed)
-				path.closed = closed;
+			[self setNodes:values closed:closed ofPath:path];
 			[self setDataAndEffects:edit ofPath:path];
 		} else if (!key || key == [NSNull null]) {
 			path = [[GSPath alloc] init];

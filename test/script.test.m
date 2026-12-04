@@ -545,6 +545,49 @@ int main(void) {
 		NSArray *nodes = [runtime dataOfLayer:layer][@"paths"][0][@"nodes"];
 		CHECK([nodes[4] isEqual:@11.7] && [nodes[5] isEqual:@5.5]);
 
+		// When scripts change a path's structure but keep its on-curve nodes,
+		// these keep their connections, as set in Glyphs:
+		GSGlyph *glyphB = [[GSGlyph alloc] initWithName:@"b"];
+		[font addGlyph:glyphB];
+		GSLayer *otherLayer = [glyphB layerForId:font.fontMasters[0].id];
+		GSPath *corners = [[GSPath alloc] init];
+		corners.nodes = @[
+			[[GSNode alloc] initWithPosition:NSMakePoint(0, 0) type:GSNodeTypeLine
+				connection:GSNodeConnectionSharp],
+			[[GSNode alloc] initWithPosition:NSMakePoint(10, 0) type:GSNodeTypeLine
+				connection:GSNodeConnectionSharp],
+			[[GSNode alloc] initWithPosition:NSMakePoint(20, 0) type:GSNodeTypeLine
+				connection:GSNodeConnectionSharp]
+		];
+		[otherLayer addShape:corners];
+		data = [runtime dataOfLayer:otherLayer];
+		NSMutableDictionary *curved = [@{
+			@"key": data[@"paths"][0][@"key"],
+			@"nodes": @[@0, @0, @(GSNodeTypeLine), @0,
+				@3, @3, @(GSNodeTypeOffCurve), @0,
+				@7, @3, @(GSNodeTypeOffCurve), @0,
+				@10, @0, @(GSNodeTypeCubicCurve), @(GSNodeConnectionSmooth),
+				@20, @0, @(GSNodeTypeLine), @0],
+			@"closed": @NO
+		} mutableCopy];
+		[runtime setPaths:@[curved] layerKey:data[@"key"]];
+		CHECK(corners.nodes.count == 5
+				&& corners.nodes[3].connection == GSNodeConnectionSharp);
+		// Otherwise they get the connections the script's geometry has:
+		curved[@"nodes"] = [curved[@"nodes"] subarrayWithRange:NSMakeRange(0, 16)];
+		[runtime setPaths:@[curved] layerKey:data[@"key"]];
+		CHECK(corners.nodes.count == 4
+				&& corners.nodes[3].connection == GSNodeConnectionSmooth);
+		// Closing a path moves its first node to the end, so it's new too:
+		curved[@"nodes"] = @[@3, @3, @(GSNodeTypeOffCurve), @0,
+				@7, @3, @(GSNodeTypeOffCurve), @0,
+				@10, @0, @(GSNodeTypeCubicCurve), @(GSNodeConnectionSmooth),
+				@0, @0, @(GSNodeTypeLine), @0];
+		curved[@"closed"] = @YES;
+		[runtime setPaths:@[curved] layerKey:data[@"key"]];
+		CHECK(corners.closed
+				&& corners.nodes[2].connection == GSNodeConnectionSmooth);
+
 		// Effects draw once an edit is done, as its undo step ends with the
 		// event, into that step, which takes what they drew back with it:
 		NSURL *shift = [NSURL fileURLWithPath:file(@"shift.js",
