@@ -5,7 +5,7 @@ var circle
 function onMouseDrag(event) {
     if (circle)
         circle.remove()
-    circle = new Path.Circle({
+    circle = Path.circle({
         center: event.downPoint,
         radius: event.downPoint.getDistance(event.point)
     })

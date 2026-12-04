@@ -14,7 +14,7 @@ new Palette('Stars', {
     draw: {
         type: 'button', value: 'Draw',
         onClick: function() {
-            new Path.Star({
+            Path.star({
                 center: [300, -300],
                 points: values.points,
                 radius1: values.radius,

@@ -273,7 +273,7 @@ var Scriptographer = new function() {
                             { typeName: 'Path' }, snapshots[layerKey]);
             },
 
-            getItem: function(key) {
+            getContent: function(key) {
                 var path = key !== layerKey && getPath(key);
                 if (!path)
                     return ['Layer', {}];

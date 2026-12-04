@@ -7926,17 +7926,17 @@ ${value}\r
 
   // src/modules.js
   var modules = /* @__PURE__ */ new Map();
-  function getOptions3(scope, url, isPaperScript, handlers2) {
+  function getOptions3(scope, url, isPaperScript, handlerNames2) {
     return {
       url,
-      load: /* @__PURE__ */ __name((specifier, importer, attributes) => load(scope, specifier, importer, attributes), "load"),
+      importModule: /* @__PURE__ */ __name((specifier, importer, attributes) => importModule(scope, specifier, importer, attributes), "importModule"),
       evaluate: natives.evaluate,
-      handlers: handlers2,
+      handlerNames: handlerNames2,
       paperFeatures: isPaperScript ? void 0 : { operatorOverloading: false }
     };
   }
   __name(getOptions3, "getOptions");
-  function load(scope, specifier, importer, attributes) {
+  function importModule(scope, specifier, importer, attributes) {
     const fail = /* @__PURE__ */ __name((message) => {
       throw new Error(`import '${specifier}': ${message}`);
     }, "fail");
@@ -7978,7 +7978,7 @@ ${value}\r
       throw err;
     }
   }
-  __name(load, "load");
+  __name(importModule, "importModule");
 
   // src/script.js
   function setScript(file, directory, preferences) {
@@ -9493,7 +9493,7 @@ ${value}\r
         this.#timer = setTimeout(() => this.#fail("timeout"), this.#timeout);
       }
       const isCurrent = /* @__PURE__ */ __name(() => this.#request === request, "isCurrent");
-      const load2 = /* @__PURE__ */ __name(async () => {
+      const load = /* @__PURE__ */ __name(async () => {
         const response = await fetch(this.#url, {
           method: this.#method,
           headers: this.#headers,
@@ -9539,7 +9539,7 @@ ${value}\r
           fireProgress(this, "loadend", loaded, total);
         }
       }, "load");
-      load2().catch(() => {
+      load().catch(() => {
         if (isCurrent()) this.#fail("error");
       });
     }
@@ -9855,7 +9855,8 @@ ${value}\r
   Object.assign(natives, { drawOverlay });
   setupKeys();
   Object.assign(natives, { dispatchKey, hasKeyListeners });
-  Object.assign(natives, { getSelectedKeys });
+  Object.assign(natives, { getSelectedKeys, getSelectedSegments });
+  Object.assign(natives, { getPaths });
   Object.assign(natives, {
     executeScript,
     callHandler,
@@ -9870,4 +9871,40 @@ ${value}\r
     );
   }
   __name(getSelectedKeys, "getSelectedKeys");
+  function getSelectedSegments(project) {
+    const selected = /* @__PURE__ */ new Map();
+    for (const item of project.selectedItems) {
+      if (item.className !== "Path") continue;
+      const { parent } = item;
+      const compound = parent?.className === "CompoundPath" ? parent : null;
+      const key = compound ? compound.key : item.key;
+      if (!Number.isFinite(key)) continue;
+      const subpath = compound ? item.index : 0;
+      const segments = item.segments.filter((segment) => segment.selected).map((segment) => [subpath, segment.index]);
+      if (segments.length > 0) {
+        selected.set(key, [...selected.get(key) ?? [], ...segments]);
+      }
+    }
+    return JSON.stringify([...selected]);
+  }
+  __name(getSelectedSegments, "getSelectedSegments");
+  function getPaths(scope, json) {
+    const { Base, Path } = scope;
+    const paths = [];
+    for (const item of JSON.parse(json).map((data) => Base.importJSON(data))) {
+      const found = item instanceof Path ? [item] : item.getItems({ class: Path });
+      for (const path of found) {
+        const matrix = path.globalMatrix;
+        const coordinates = path.segments.flatMap(
+          ({ point, handleIn, handleOut }) => [point, point.add(handleIn), point.add(handleOut)].flatMap((point2) => {
+            const { x: x3, y: y2 } = matrix.transform(point2);
+            return [x3, y2];
+          })
+        );
+        paths.push([path.closed, coordinates]);
+      }
+    }
+    return JSON.stringify(paths);
+  }
+  __name(getPaths, "getPaths");
 })();

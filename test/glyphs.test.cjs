@@ -215,8 +215,8 @@ test('new groups become their paths', () => {
   const { layer, output, Scriptographer, execute } = createGlyphs([])
   execute(`
     new Group([
-      new Path.Line([0, 0], [10, 0]),
-      new Path.Line([0, 10], [10, 10])
+      Path.line([0, 0], [10, 0]),
+      Path.line([0, 10], [10, 10])
     ]).translate(5, 0)
   `, 'group.js')
   assert.deepStrictEqual(output, [])
@@ -253,7 +253,7 @@ test('palettes change the layer through their handlers', () => {
       length: {
         type: 'number', label: 'Length', value: 10,
         onChange: function(value) {
-          new Path.Line([0, 0], [value, 0])
+          Path.line([0, 0], [value, 0])
         }
       }
     })
