@@ -252,6 +252,24 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 	[path removeUserDataForKey:effectsOutputKey];
 }
 
+// What the effects of paths drew that Glyphs' tools removed, with these paths:
+- (void)removeOrphanedEffectOutputOfLayer:(GSLayer *)layer {
+	NSMutableSet *outputIds = [NSMutableSet set];
+	for (GSShape *shape in layer.shapes) {
+		NSString *outputId = [shape userDataForKey:effectsIdKey];
+		if (outputId)
+			[outputIds addObject:outputId];
+	}
+	NSMutableArray *orphans = [NSMutableArray array];
+	for (GSShape *shape in layer.shapes) {
+		NSString *outputId = [shape userDataForKey:effectOfKey];
+		if (outputId && ![outputIds containsObject:outputId])
+			[orphans addObject:shape];
+	}
+	if (orphans.count)
+		[layer removeShapes:orphans];
+}
+
 - (void)setEffectOutput:(NSArray<NSDictionary *> *)outputs
 		input:(NSString *)input ofPathKey:(NSNumber *)key {
 	GSPath *path = [_objectsByKey objectForKey:key];
@@ -382,6 +400,8 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 	if (_console)
 		[scripts addObject:_console];
 	for (GSLayer *layer in layers) {
+		if (!interactive)
+			[self removeOrphanedEffectOutputOfLayer:layer];
 		BOOL hasEffects = NO;
 		for (GSShape *shape in layer.shapes) {
 			if (![shape userDataForKey:effectsKey])

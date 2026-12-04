@@ -586,6 +586,13 @@ int main(void) {
 		CHECK(NSEqualPoints(path.nodes[1].position, NSMakePoint(12, 6)));
 		CHECK(NSEqualPoints(shifted.nodes[1].positionPrecise,
 				NSMakePoint(16.7, 5.5)));
+		// What the effects drew goes with the path, when Glyphs' tools remove
+		// it, and comes back with it:
+		[layer removeShape:path];
+		runLoop(0.01);
+		CHECK(layer.shapes.count == 0);
+		[glyph.undoManager undo];
+		CHECK(layer.shapes.count == 2 && layer.shapes[1] == path);
 		// Scripts' edits draw them as they're done, also within an undo step
 		// that stays open, as Glyphs keeps a tool's drag in one:
 		runtime.toolLayer = layer;
