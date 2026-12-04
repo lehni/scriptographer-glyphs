@@ -10,8 +10,8 @@
 // stop. Drag the round handle of a stop to change its width and angle, with
 // Shift only its width, the square one to change its aspect, and the stop
 // itself to move it along the path. Alt-drag copies a stop, Delete removes the
-// selected one. The skeleton's points and handles drag too, and the stops stay
-// between the same points.
+// selected one. The skeleton's points and handles drag too, a smooth point's
+// handles staying in line, and the stops stay between the same points.
 
 ////////////////////////////////////////////////////////////////////////////////
 // Values
@@ -370,7 +370,12 @@ function onMouseDown(event) {
 		drag = { type: hit.type, index: index };
 		selected = index;
 	} else if (skeleton && (hit = hitSegments(event.point))) {
-		drag = { type: hit.type, index: hit.segment.index };
+		// A smooth point's handles stay in line:
+		drag = {
+			type: hit.type,
+			index: hit.segment.index,
+			isSmooth: hit.segment.isSmooth()
+		};
 	} else if (skeleton && (hit = hitStroke(event.point))) {
 		// Dragging out from the stroke adds a stop there, with the width
 		// that the profile has there, and changes it:
@@ -424,14 +429,17 @@ function onMouseDrag(event) {
 		stop.offset = skeleton.getNearestLocation(event.point).offset;
 		// Moving past another stop changes their order:
 		drag.index = selected = skeleton.strokeProfile.indexOf(stop);
+	} else if (drag.type === 'segment') {
+		skeleton.segments[drag.index].point += event.delta;
 	} else {
-		var name = {
-			'segment': 'point',
-			'handle-in': 'handleIn',
-			'handle-out': 'handleOut'
-		}[drag.type];
-		if (name)
-			skeleton.segments[drag.index][name] += event.delta;
+		var isIn = drag.type === 'handle-in',
+			name = isIn ? 'handleIn' : 'handleOut',
+			other = isIn ? 'handleOut' : 'handleIn',
+			segment = skeleton.segments[drag.index];
+		segment[name] += event.delta;
+		// The other handle of a smooth point turns with it, keeping its length:
+		if (drag.isSmooth && !segment[name].isZero())
+			segment[other] = -segment[name].normalize(segment[other].length);
 	}
 	update();
 }
