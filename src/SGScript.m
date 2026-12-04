@@ -62,6 +62,9 @@ static NSMapTable<NSValue *, SGScript *> *scriptsByContext;
 	CFTimeInterval _start;
 	// The run loop of the thread the script runs on:
 	CFRunLoopRef _runLoop;
+	// What the natives delivered that its turn hasn't come for yet, which
+	// keeps it running, as what it came from may have ended already:
+	NSUInteger _deliveries;
 	// `localStorage` as [key, value] pairs in their order, kept in a file per
 	// script, and `sessionStorage`:
 	NSMutableArray<NSArray<NSString *> *> *_localItems;
@@ -388,7 +391,10 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 				[weakSelf clearItems:session];
 			},
 			@"keys": ^NSArray *(BOOL session) {
-				return [[weakSelf items:session] valueForKey:@"firstObject"];
+				NSMutableArray *keys = [NSMutableArray array];
+				for (NSArray *item in [weakSelf items:session])
+					[keys addObject:item[0]];
+				return keys;
 			}
 		},
 		// Dialogs show on the main thread, which a worker waits for:
@@ -719,10 +725,18 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 // its work:
 // On the script's next turn, on its run loop, unless it stopped meanwhile:
 - (void)deliver:(SGMake)make to:(JSValue *)receiver {
+	@synchronized (self) {
+		_deliveries++;
+	}
 	__weak SGScript *weakSelf = self;
 	CFRunLoopPerformBlock(_runLoop, (__bridge CFTypeRef)[SGScript modes], ^{
 		SGScript *script = weakSelf;
-		if (!script || !script->_context)
+		if (!script)
+			return;
+		@synchronized (script) {
+			script->_deliveries--;
+		}
+		if (!script->_context)
 			return;
 		id value = make(script->_context) ?: [NSNull null];
 		[script->_scriptographer invokeMethod:@"call"
@@ -1017,6 +1031,10 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 }
 
 - (BOOL)isBusy {
+	@synchronized (self) {
+		if (_deliveries)
+			return YES;
+	}
 	for (id<SGNativeGroup> group in [self groups]) {
 		if ([group isBusy])
 			return YES;

@@ -1,0 +1,3 @@
+# The contract tests (scriptographer-core's tests/contract/) Glyphs fails, by file and title: see test/contract.m. The runner evaluates the test files as plain scripts, not as scripts run, so import() isn't there, as in the Rust runtime's runner.
+modules.any.js: A module is loaded once
+modules.any.js: import() loads a module next to the script

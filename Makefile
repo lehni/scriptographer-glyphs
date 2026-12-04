@@ -11,7 +11,7 @@ FRAMEWORKS = -framework Cocoa -framework JavaScriptCore \
 	-framework GlyphsCore -framework GlyphsApp -framework GlyphsKit \
 	-lz -lcompression -licucore
 
-.PHONY: all test wpt core install uninstall clean
+.PHONY: all test wpt contract core install uninstall clean
 
 all: $(BUNDLE)
 
@@ -81,6 +81,20 @@ wpt: build/script/wpt
 build/script/wpt: test/wpt.m build/script/script.test
 	clang -fobjc-arc -fmodules -mmacosx-version-min=12.0 -Wall -F "$(GLYPHS)" \
 		-Wl,-rpath,"$(GLYPHS)" $(FRAMEWORKS) test/wpt.m \
+		$(filter-out src/SGScriptTool.m src/SGWindowController.m \
+			src/SGConsoleController.m src/SGPanelController.m,$(SOURCES)) -o $@
+
+# scriptographer-core's contract tests, which every host runs, against
+# Glyphs' expected failures, with Node 20 or newer for their server:
+NODE = node
+contract: build/script/contract
+	HOME="$(CURDIR)/build/contract-home" build/script/contract \
+		$(CORE)/tests/contract "$(FILTER)" test/contract-expected-failures.txt \
+		$(NODE)
+
+build/script/contract: test/contract.m build/script/script.test
+	clang -fobjc-arc -fmodules -mmacosx-version-min=12.0 -Wall -F "$(GLYPHS)" \
+		-Wl,-rpath,"$(GLYPHS)" $(FRAMEWORKS) test/contract.m \
 		$(filter-out src/SGScriptTool.m src/SGWindowController.m \
 			src/SGConsoleController.m src/SGPanelController.m,$(SOURCES)) -o $@
 

@@ -140,8 +140,9 @@
 				@"statusText": [NSHTTPURLResponse
 						localizedStringForStatusCode:status].capitalizedString,
 				@"url": response.URL.absoluteString ?: @"",
-				@"redirected": @(![response.URL
-						isEqual:task.originalRequest.URL]),
+				// A boolean, which a number from `@(!…)` isn't in JavaScript:
+				@"redirected": [response.URL isEqual:task.originalRequest.URL]
+						? @NO : @YES,
 				@"headers": headers
 			}));
 		}

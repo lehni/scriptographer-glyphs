@@ -139,8 +139,11 @@ static NSString *const undefinedTag = @"undefined", *const boolTag = @"bool",
 				withArguments:@[]] depth:next] ?: [NSNull null]];
 	}
 	if ([name isEqualToString:@"ArrayBuffer"]) {
+		// From a copy: reading a buffer's bytes pins it, and a pinned buffer
+		// can't be detached, as transferring it does after:
 		JSContextRef context = _context.JSGlobalContextRef;
-		JSObjectRef object = (JSObjectRef)value.JSValueRef;
+		JSObjectRef object = (JSObjectRef)[value invokeMethod:@"slice"
+				withArguments:@[@0]].JSValueRef;
 		void *bytes = JSObjectGetArrayBufferBytesPtr(context, object, NULL);
 		size_t length = JSObjectGetArrayBufferByteLength(context, object, NULL);
 		return bytes ? [NSData dataWithBytes:bytes length:length] : [NSData data];
