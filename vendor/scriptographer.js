@@ -5781,415 +5781,19 @@ ${stack}` : ""));
   }
   __name(getLocalFile, "getLocalFile");
 
-  // src/effects.js
-  function watchEffects(Effect) {
-    const { add, remove: remove2 } = Effect;
-    Effect.add = function(effect) {
-      natives.effects.define(
-        effect.type,
-        effect.label,
-        JSON.stringify(effect.parameters),
-        effect.interactive === true
-      );
-      return add.call(this, effect);
-    };
-    Effect.remove = function(effect) {
-      const removed = remove2.call(this, effect);
-      if (removed) natives.effects.forget(effect.type);
-      return removed;
-    };
-  }
-  __name(watchEffects, "watchEffects");
-  function applyEffect(scope, type, parameters, art, key) {
-    const { Effect, EffectInstance, Base, project, settings } = scope;
-    const { insertItems } = settings;
-    settings.insertItems = false;
-    try {
-      const effect = Effect.get(type);
-      const input = Base.importJSON(art);
-      const instance = new EffectInstance({ type, parameters });
-      const item = project.getItemByKey(key)?.clone();
-      const output = effect?.onApply?.call(instance, { art: input, item }) ?? input;
-      return output.exportJSON();
-    } finally {
-      settings.insertItems = insertItems;
-    }
-  }
-  __name(applyEffect, "applyEffect");
-
-  // src/overlay.js
-  var overlay = null;
-  function drawOverlay(project, matrix, width, height, pixelRatio) {
-    if (!project.hasDrawHandlers()) {
-      overlay = null;
-      return null;
-    }
-    width = Math.round(width * pixelRatio);
-    height = Math.round(height * pixelRatio);
-    if (overlay?.width !== width || overlay.height !== height) {
-      overlay = new OffscreenCanvas(width, height);
-    }
-    const ctx = overlay.getContext("2d");
-    ctx.save();
-    try {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-      ctx.scale(pixelRatio, pixelRatio);
-      project.draw(ctx, matrix, pixelRatio);
-    } finally {
-      ctx.restore();
-    }
-    return canvasSurface(overlay) ?? ctx.getImageData(0, 0, width, height);
-  }
-  __name(drawOverlay, "drawOverlay");
-
-  // src/dom-exception.js
-  var constants = [
-    ["IndexSizeError", "INDEX_SIZE_ERR"],
-    ["DOMStringSizeError", "DOMSTRING_SIZE_ERR"],
-    ["HierarchyRequestError", "HIERARCHY_REQUEST_ERR"],
-    ["WrongDocumentError", "WRONG_DOCUMENT_ERR"],
-    ["InvalidCharacterError", "INVALID_CHARACTER_ERR"],
-    ["NoDataAllowedError", "NO_DATA_ALLOWED_ERR"],
-    ["NoModificationAllowedError", "NO_MODIFICATION_ALLOWED_ERR"],
-    ["NotFoundError", "NOT_FOUND_ERR"],
-    ["NotSupportedError", "NOT_SUPPORTED_ERR"],
-    ["InUseAttributeError", "INUSE_ATTRIBUTE_ERR"],
-    ["InvalidStateError", "INVALID_STATE_ERR"],
-    ["SyntaxError", "SYNTAX_ERR"],
-    ["InvalidModificationError", "INVALID_MODIFICATION_ERR"],
-    ["NamespaceError", "NAMESPACE_ERR"],
-    ["InvalidAccessError", "INVALID_ACCESS_ERR"],
-    ["ValidationError", "VALIDATION_ERR"],
-    ["TypeMismatchError", "TYPE_MISMATCH_ERR"],
-    ["SecurityError", "SECURITY_ERR"],
-    ["NetworkError", "NETWORK_ERR"],
-    ["AbortError", "ABORT_ERR"],
-    ["URLMismatchError", "URL_MISMATCH_ERR"],
-    ["QuotaExceededError", "QUOTA_EXCEEDED_ERR"],
-    ["TimeoutError", "TIMEOUT_ERR"],
-    ["InvalidNodeTypeError", "INVALID_NODE_TYPE_ERR"],
-    ["DataCloneError", "DATA_CLONE_ERR"]
-  ];
-  var codes = new Map(constants.map(([name], index) => [name, index + 1]));
-  var DOMException2 = class extends Error {
-    static {
-      __name(this, "DOMException");
-    }
-    #name;
-    constructor(message = "", name = "Error") {
-      super(message);
-      this.#name = String(name);
-    }
-    get name() {
-      return this.#name;
-    }
-    get code() {
-      return codes.get(this.#name) ?? 0;
-    }
-  };
-  defineConstants(
-    DOMException2,
-    Object.fromEntries(
-      constants.map(([, constant], index) => [constant, index + 1])
-    )
-  );
-  defineInterfaces(DOMException2);
-
-  // src/encoding.js
-  var TextEncoder2 = class {
-    static {
-      __name(this, "TextEncoder");
-    }
-    get encoding() {
-      return "utf-8";
-    }
-    encode(text = "") {
-      return natives.encoding.encode(String(text));
-    }
-    // As much of `text` as fits in `bytes`, whole characters only.
-    encodeInto(text, bytes) {
-      if (!(bytes instanceof Uint8Array)) {
-        throw new TypeError("Invalid encodeInto(): the bytes are no Uint8Array.");
-      }
-      text = String(text);
-      let read2 = 0;
-      let written = 0;
-      for (const char of text) {
-        const point = char.codePointAt(0);
-        const length = point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
-        if (written + length > bytes.length) break;
-        read2 += char.length;
-        written += length;
-      }
-      if (read2) bytes.set(natives.encoding.encode(text.slice(0, read2)));
-      return { read: read2, written };
-    }
-  };
-  var encodings = {
-    "utf-8": [
-      "unicode-1-1-utf-8",
-      "unicode11utf8",
-      "unicode20utf8",
-      "utf-8",
-      "utf8",
-      "x-unicode20utf8"
-    ],
-    "utf-16be": ["unicodefffe", "utf-16be"],
-    "utf-16le": [
-      "csunicode",
-      "iso-10646-ucs-2",
-      "ucs-2",
-      "unicode",
-      "unicodefeff",
-      "utf-16",
-      "utf-16le"
-    ]
-  };
-  var TextDecoder2 = class {
-    static {
-      __name(this, "TextDecoder");
-    }
-    #encoding;
-    #fatal;
-    #ignoreBOM;
-    // The bytes of a character a streamed chunk ended in the middle of, and
-    // whether the stream is yet to start:
-    #pending = new Uint8Array();
-    #isStart = true;
-    constructor(label = "utf-8", { fatal = false, ignoreBOM = false } = {}) {
-      label = String(label).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "").replace(/[A-Z]/g, (char) => char.toLowerCase());
-      this.#encoding = Object.keys(encodings).find(
-        (name) => encodings[name].includes(label)
-      );
-      if (!this.#encoding) {
-        throw new RangeError(
-          `Unsupported encoding: '${label}', only UTF-8 and UTF-16.`
-        );
-      }
-      this.#fatal = !!fatal;
-      this.#ignoreBOM = !!ignoreBOM;
-    }
-    get encoding() {
-      return this.#encoding;
-    }
-    get fatal() {
-      return this.#fatal;
-    }
-    get ignoreBOM() {
-      return this.#ignoreBOM;
-    }
-    // A buffer's or a view's bytes as text: invalid sequences replaced, or a
-    // `TypeError` when the decoder is `fatal`.
-    decode(input = new Uint8Array(), { stream = false } = {}) {
-      const given = getBufferBytes(input) ?? new Uint8Array(input);
-      let bytes = given;
-      if (this.#pending.length) {
-        bytes = new Uint8Array(this.#pending.length + given.length);
-        bytes.set(this.#pending);
-        bytes.set(given, this.#pending.length);
-      }
-      const isUTF8 = this.#encoding === "utf-8";
-      const isBigEndian = this.#encoding === "utf-16be";
-      const end = !stream ? bytes.length : bytes.length - (isUTF8 ? getIncomplete(bytes) : getIncompleteUTF16(bytes, isBigEndian));
-      this.#pending = bytes.slice(end);
-      const part = bytes.subarray(0, end);
-      let text = isUTF8 ? natives.encoding.decode(part, this.#fatal) : decodeUTF16(part, isBigEndian, this.#fatal);
-      if (text === null) {
-        this.#pending = new Uint8Array();
-        this.#isStart = true;
-        throw new TypeError(
-          `Invalid ${this.#encoding}: the data is not valid ${this.#encoding}.`
-        );
-      }
-      const isStart = this.#isStart;
-      this.#isStart = !stream || isStart && !text;
-      if (isStart && !this.#ignoreBOM && text.startsWith("\uFEFF")) {
-        text = text.slice(1);
-      }
-      return text;
-    }
-  };
-  var TextEncoderStream = class {
-    static {
-      __name(this, "TextEncoderStream");
-    }
-    #transform;
-    constructor() {
-      const encoder = new TextEncoder2();
-      let pending = "";
-      this.#transform = new TransformStream({
-        transform(chunk, controller) {
-          let text = pending + String(chunk);
-          pending = /[\ud800-\udbff]$/.test(text) ? text.slice(-1) : "";
-          if (pending) text = text.slice(0, -1);
-          if (text) controller.enqueue(encoder.encode(text));
-        },
-        flush(controller) {
-          if (pending) controller.enqueue(encoder.encode(pending));
-        }
-      });
-    }
-    get encoding() {
-      return "utf-8";
-    }
-    get readable() {
-      return this.#transform.readable;
-    }
-    get writable() {
-      return this.#transform.writable;
-    }
-  };
-  var TextDecoderStream = class {
-    static {
-      __name(this, "TextDecoderStream");
-    }
-    #decoder;
-    #transform;
-    constructor(label, options) {
-      const decoder = this.#decoder = new TextDecoder2(label, options);
-      this.#transform = new TransformStream({
-        transform(chunk, controller) {
-          if (!getBufferBytes(chunk)) {
-            throw new TypeError(`Invalid chunk: '${chunk}', not a buffer.`);
-          }
-          const text = decoder.decode(chunk, { stream: true });
-          if (text) controller.enqueue(text);
-        },
-        flush(controller) {
-          const text = decoder.decode();
-          if (text) controller.enqueue(text);
-        }
-      });
-    }
-    get encoding() {
-      return this.#decoder.encoding;
-    }
-    get fatal() {
-      return this.#decoder.fatal;
-    }
-    get ignoreBOM() {
-      return this.#decoder.ignoreBOM;
-    }
-    get readable() {
-      return this.#transform.readable;
-    }
-    get writable() {
-      return this.#transform.writable;
-    }
-  };
-  defineInterfaces(TextEncoder2, TextDecoder2, TextEncoderStream, TextDecoderStream);
-  function getIncomplete(bytes) {
-    for (let back = 1; back <= Math.min(3, bytes.length); back++) {
-      const lead = bytes[bytes.length - back];
-      if (lead < 128 || lead >= 192) {
-        const length = lead < 194 || lead > 244 ? 1 : lead >= 240 ? 4 : lead >= 224 ? 3 : 2;
-        if (length <= back) return 0;
-        const second = bytes[bytes.length - back + 1];
-        const [lower, upper] = lead === 224 ? [160, 191] : lead === 237 ? [128, 159] : lead === 240 ? [144, 191] : lead === 244 ? [128, 143] : [128, 191];
-        return back === 1 || second >= lower && second <= upper ? back : 0;
-      }
-    }
-    return 0;
-  }
-  __name(getIncomplete, "getIncomplete");
-  function getIncompleteUTF16(bytes, isBigEndian) {
-    const odd = bytes.length % 2;
-    const end = bytes.length - odd;
-    const unit = end >= 2 ? getUnit(bytes, end - 2, isBigEndian) : 0;
-    return odd + (isLead(unit) ? 2 : 0);
-  }
-  __name(getIncompleteUTF16, "getIncompleteUTF16");
-  function decodeUTF16(bytes, isBigEndian, isFatal) {
-    const isOdd = bytes.length % 2 === 1;
-    let count = bytes.length >> 1;
-    if (isOdd && count && isLead(getUnit(bytes, 2 * count - 2, isBigEndian))) {
-      count--;
-    }
-    const units2 = new Uint16Array(count);
-    for (let i2 = 0; i2 < units2.length; i2++) {
-      units2[i2] = getUnit(bytes, 2 * i2, isBigEndian);
-    }
-    let text = "";
-    for (let i2 = 0; i2 < units2.length; i2 += 8192) {
-      text += String.fromCharCode(...units2.subarray(i2, i2 + 8192));
-    }
-    const decoded = toUSVString(text) + (isOdd ? "\uFFFD" : "");
-    return isFatal && decoded !== text ? null : decoded;
-  }
-  __name(decodeUTF16, "decodeUTF16");
-  function getUnit(bytes, index, isBigEndian) {
-    const [high, low] = isBigEndian ? [bytes[index], bytes[index + 1]] : [bytes[index + 1], bytes[index]];
-    return high << 8 | low;
-  }
-  __name(getUnit, "getUnit");
-  function isLead(unit) {
-    return unit >= 55296 && unit <= 56319;
-  }
-  __name(isLead, "isLead");
-
-  // src/event-source.js
-  var states2 = { CONNECTING: 0, OPEN: 1, CLOSED: 2 };
-  var EventSource = class extends EventTarget {
-    static {
-      __name(this, "EventSource");
-    }
-    #url;
-    #withCredentials;
-    #origin = "";
-    #readyState = states2.CONNECTING;
-    // `null` once the connection is closed:
-    #number;
-    constructor(url, { withCredentials = false } = {}) {
-      checkArguments(arguments, 1, "EventSource");
-      super();
-      try {
-        this.#url = new URL(url).href;
-      } catch {
-        throw new DOMException(`Invalid URL: '${url}'.`, "SyntaxError");
-      }
-      this.#withCredentials = !!withCredentials;
-      this.#number = natives.eventSource.open(
-        this.#url,
-        (received) => this.#receive(received)
-      );
-    }
-    get url() {
-      return this.#url;
-    }
-    get withCredentials() {
-      return this.#withCredentials;
-    }
-    get readyState() {
-      return this.#readyState;
-    }
-    close() {
-      if (this.#number !== null) {
-        natives.eventSource.close(this.#number);
-        this.#number = null;
-      }
-      this.#readyState = states2.CLOSED;
-    }
-    // What the runtime read: `{ state, … }`, `state` one of 'open', 'event',
-    // 'reconnecting' and 'failed'.
-    #receive({ state, url, type, data, lastEventId }) {
-      if (state === "open") {
-        this.#readyState = states2.OPEN;
-        this.#origin = new URL(url).origin;
-        this.dispatchEvent(new Event("open"));
-      } else if (state === "event") {
-        const origin = this.#origin;
-        this.dispatchEvent(new MessageEvent(type, { data, lastEventId, origin }));
-      } else {
-        this.#readyState = state === "reconnecting" ? states2.CONNECTING : states2.CLOSED;
-        if (state === "failed") this.#number = null;
-        this.dispatchEvent(new Event("error"));
-      }
-    }
-  };
-  defineConstants(EventSource, states2);
-  defineEventHandlers(EventSource.prototype, "open", "message", "error");
-  defineInterfaces(EventSource);
+  // src/file-system.js
+  var file_system_exports = {};
+  __export(file_system_exports, {
+    FileSystemDirectoryHandle: () => FileSystemDirectoryHandle,
+    FileSystemFileHandle: () => FileSystemFileHandle,
+    FileSystemHandle: () => FileSystemHandle,
+    FileSystemWritableFileStream: () => FileSystemWritableFileStream,
+    getDirectoryHandle: () => getDirectoryHandle,
+    getHandlePath: () => getHandlePath,
+    showDirectoryPicker: () => showDirectoryPicker2,
+    showOpenFilePicker: () => showOpenFilePicker2,
+    showSaveFilePicker: () => showSaveFilePicker2
+  });
 
   // src/fetch.js
   var fetch_exports = {};
@@ -6238,332 +5842,6 @@ ${stack}` : ""));
     return rest;
   }
   __name(setFirst, "setFirst");
-
-  // src/file-system.js
-  var file_system_exports = {};
-  __export(file_system_exports, {
-    FileSystemDirectoryHandle: () => FileSystemDirectoryHandle,
-    FileSystemFileHandle: () => FileSystemFileHandle,
-    FileSystemHandle: () => FileSystemHandle,
-    FileSystemWritableFileStream: () => FileSystemWritableFileStream,
-    getDirectoryHandle: () => getDirectoryHandle,
-    getHandlePath: () => getHandlePath,
-    showDirectoryPicker: () => showDirectoryPicker2,
-    showOpenFilePicker: () => showOpenFilePicker2,
-    showSaveFilePicker: () => showSaveFilePicker2
-  });
-  var pathsByHandle = /* @__PURE__ */ new WeakMap();
-  var most = 512 * 1024 * 1024;
-  var FileSystemHandle = class {
-    static {
-      __name(this, "FileSystemHandle");
-    }
-    constructor(key, path) {
-      checkInternal(key, "FileSystemHandle", "the pickers give them");
-      pathsByHandle.set(this, path);
-    }
-    get kind() {
-      return this instanceof FileSystemDirectoryHandle ? "directory" : "file";
-    }
-    get name() {
-      return natives.fs.info(getPath2(this)).name;
-    }
-    async isSameEntry(other) {
-      return pathsByHandle.get(other) === getPath2(this);
-    }
-    // Granted: scripts on desktop may change what the user's files.
-    async queryPermission() {
-      return "granted";
-    }
-    async requestPermission() {
-      return "granted";
-    }
-  };
-  var FileSystemFileHandle = class extends FileSystemHandle {
-    static {
-      __name(this, "FileSystemFileHandle");
-    }
-    async getFile() {
-      const path = getPath2(this);
-      const { name, lastModified } = natives.fs.info(path);
-      return new File([natives.fs.read(path)], name, {
-        type: getType2(path),
-        lastModified
-      });
-    }
-    // A stream that writes the file on `close()`, starting empty, or with what
-    // the file holds.
-    async createWritable({ keepExistingData = false } = {}) {
-      const path = getPath2(this);
-      return new FileSystemWritableFileStream(
-        internal,
-        path,
-        keepExistingData ? natives.fs.read(path) : new Uint8Array()
-      );
-    }
-  };
-  var FileSystemDirectoryHandle = class extends FileSystemHandle {
-    static {
-      __name(this, "FileSystemDirectoryHandle");
-    }
-    async getFileHandle(name, { create = false } = {}) {
-      return getEntry(this, name, false, create);
-    }
-    async getDirectoryHandle(name, { create = false } = {}) {
-      return getEntry(this, name, true, create);
-    }
-    async removeEntry(name, { recursive = false } = {}) {
-      natives.fs.remove(getEntryPath(this, name), recursive);
-    }
-    // The names from the directory down to `handle`, or `null` outside it.
-    async resolve(handle) {
-      const path = pathsByHandle.get(handle);
-      return path ? natives.fs.relative(getPath2(this), path) : null;
-    }
-    // What's in the directory, by name:
-    async *entries() {
-      for (const path of natives.fs.list(getPath2(this))) {
-        yield [natives.fs.info(path).name, createHandle(path)];
-      }
-    }
-    async *keys() {
-      for await (const [name] of this.entries()) yield name;
-    }
-    async *values() {
-      for await (const [, handle] of this.entries()) yield handle;
-    }
-    [Symbol.asyncIterator]() {
-      return this.entries();
-    }
-  };
-  var FileSystemWritableFileStream = class {
-    static {
-      __name(this, "FileSystemWritableFileStream");
-    }
-    #path;
-    #bytes;
-    #position = 0;
-    #isClosed = false;
-    constructor(key, path, bytes) {
-      checkInternal(
-        key,
-        "FileSystemWritableFileStream",
-        "createWritable() gives them"
-      );
-      this.#path = path;
-      this.#bytes = bytes;
-    }
-    // Text, a `Blob`, a buffer or a view at the position, or
-    // `{ type: 'write' | 'seek' | 'truncate', data, position, size }`.
-    async write(data) {
-      const isCommand = data && typeof data === "object" && typeof data.type === "string" && !(data instanceof Blob) && !getBufferBytes(data);
-      const { type, position, size } = isCommand ? data : { type: "write" };
-      if (type === "seek") {
-        return this.seek(position);
-      } else if (type === "truncate") {
-        return this.truncate(size);
-      } else if (type === "write") {
-        if (isCommand) data = data.data;
-        if (data == null) {
-          throw new DOMException(
-            "Invalid write(): the data is missing.",
-            "SyntaxError"
-          );
-        }
-        this.#check();
-        const { bytes } = getBody(data);
-        const start = getCount(position ?? this.#position);
-        const end = getCount(start + bytes.length);
-        if (this.#bytes.length < end) this.#resize(end);
-        this.#bytes.set(bytes, start);
-        this.#position = end;
-      } else {
-        throw new TypeError(`Invalid write() command: '${type}'.`);
-      }
-    }
-    // Where the stream writes next.
-    async seek(position) {
-      if (position == null) {
-        throw new DOMException(
-          "Invalid seek(): the position is missing.",
-          "SyntaxError"
-        );
-      }
-      this.#check();
-      this.#position = getCount(position);
-    }
-    // Its bytes cut, or filled with zeros, to `size`.
-    async truncate(size) {
-      this.#check();
-      this.#resize(getCount(size));
-      this.#position = Math.min(this.#position, this.#bytes.length);
-    }
-    // Write the file, all at once.
-    async close() {
-      this.#check();
-      this.#isClosed = true;
-      natives.fs.write(this.#path, this.#bytes, false);
-    }
-    async abort() {
-      this.#check();
-      this.#isClosed = true;
-    }
-    #check() {
-      if (this.#isClosed) {
-        throw new TypeError("Invalid stream: it is closed.");
-      }
-    }
-    #resize(size) {
-      const bytes = new Uint8Array(size);
-      bytes.set(this.#bytes.subarray(0, size));
-      this.#bytes = bytes;
-    }
-  };
-  defineInterfaces(
-    FileSystemHandle,
-    FileSystemFileHandle,
-    FileSystemDirectoryHandle,
-    FileSystemWritableFileStream
-  );
-  async function showOpenFilePicker2(options = {}) {
-    const paths = pick2(options.multiple ? "openFiles" : "openFile", options);
-    return paths.map((path) => createHandle(path, false));
-  }
-  __name(showOpenFilePicker2, "showOpenFilePicker");
-  async function showSaveFilePicker2(options = {}) {
-    const start = getStart(options);
-    const { suggestedName } = options;
-    const path = suggestedName == null ? start : start ? natives.fs.path(start, String(suggestedName)) : String(suggestedName);
-    const [picked] = pick2("saveFile", options, path);
-    if (!natives.fs.info(picked).exists) {
-      natives.fs.write(picked, new Uint8Array(), false);
-    }
-    return createHandle(picked, false);
-  }
-  __name(showSaveFilePicker2, "showSaveFilePicker");
-  async function showDirectoryPicker2(options = {}) {
-    const [picked] = pick2("chooseDirectory", { startIn: options.startIn });
-    return createHandle(picked, true);
-  }
-  __name(showDirectoryPicker2, "showDirectoryPicker");
-  function getHandlePath(handle) {
-    return pathsByHandle.get(handle) ?? null;
-  }
-  __name(getHandlePath, "getHandlePath");
-  function getPath2(handle) {
-    const path = pathsByHandle.get(handle);
-    if (!path) {
-      throw new TypeError(`Invalid handle: '${handle}', not a FileSystemHandle.`);
-    }
-    return path;
-  }
-  __name(getPath2, "getPath");
-  function getDirectoryHandle(path) {
-    return new FileSystemDirectoryHandle(internal, path);
-  }
-  __name(getDirectoryHandle, "getDirectoryHandle");
-  function createHandle(path, isDirectory = natives.fs.info(path).isDirectory) {
-    const Handle = isDirectory ? FileSystemDirectoryHandle : FileSystemFileHandle;
-    return new Handle(internal, path);
-  }
-  __name(createHandle, "createHandle");
-  function getEntryPath(directory, name) {
-    name = String(name);
-    if (!name || name === "." || name === ".." || /[/\\]/.test(name)) {
-      throw new TypeError(`Invalid name: '${name}'.`);
-    }
-    return natives.fs.path(getPath2(directory), name);
-  }
-  __name(getEntryPath, "getEntryPath");
-  function getEntry(directory, name, isDirectory, create) {
-    const path = getEntryPath(directory, name);
-    const info = natives.fs.info(path);
-    if (info.exists) {
-      if (info.isDirectory !== isDirectory) {
-        throw new DOMException(
-          `Invalid entry: '${path}' is a ${info.isDirectory ? "directory" : "file"}.`,
-          "TypeMismatchError"
-        );
-      }
-    } else if (create) {
-      if (isDirectory) {
-        natives.fs.makeDirectory(path, false);
-      } else {
-        natives.fs.write(path, new Uint8Array(), false);
-      }
-    } else {
-      throw new DOMException(`Unable to find '${path}'.`, "NotFoundError");
-    }
-    return createHandle(path, isDirectory);
-  }
-  __name(getEntry, "getEntry");
-  function getCount(value) {
-    const count = Number(value);
-    if (!(count >= 0 && Number.isFinite(count))) {
-      throw new TypeError(`Invalid size: '${value}'.`);
-    }
-    if (count > most) {
-      throw new DOMException(
-        `Unable to write ${count} bytes: more than a file may have here.`,
-        "QuotaExceededError"
-      );
-    }
-    return Math.trunc(count);
-  }
-  __name(getCount, "getCount");
-  function pick2(type, options, path = getStart(options)) {
-    const answer = natives.ask({ type, path, filters: getFilters(options) });
-    const paths = (Array.isArray(answer) ? answer : [answer]).filter(
-      (path2) => typeof path2 === "string"
-    );
-    if (!paths.length) {
-      throw new DOMException("The user aborted a request.", "AbortError");
-    }
-    return paths;
-  }
-  __name(pick2, "pick");
-  function getStart({ startIn }) {
-    if (startIn == null) {
-      return null;
-    } else if (typeof startIn === "object") {
-      const path = getHandlePath(startIn) ?? startIn.path;
-      if (typeof path !== "string") {
-        throw new TypeError(
-          `Invalid startIn: '${startIn}', not a handle or a LocalFile.`
-        );
-      }
-      const info = natives.fs.info(path);
-      return info.isDirectory ? path : info.parent;
-    } else {
-      return natives.fs.userDirectory(String(startIn));
-    }
-  }
-  __name(getStart, "getStart");
-  function getFilters({ types: types2, excludeAcceptAllOption }) {
-    const filters = Array.from(types2 ?? [], ({ description, accept }) => {
-      if (!accept) {
-        throw new TypeError("Invalid file type: its accept is missing.");
-      }
-      const extensions = Object.values(accept).flat().map((extension) => {
-        extension = String(extension);
-        if (!/^\.[^.]/.test(extension)) {
-          throw new TypeError(
-            `Invalid extension: '${extension}', which starts with '.'.`
-          );
-        }
-        return extension.slice(1);
-      });
-      return [
-        description || extensions.map((extension) => `.${extension}`).join(", "),
-        extensions
-      ];
-    });
-    if (filters.length && !excludeAcceptAllOption) {
-      filters.push(["All Files", []]);
-    }
-    return filters;
-  }
-  __name(getFilters, "getFilters");
 
   // src/local-file.js
   var types = {
@@ -6922,11 +6200,11 @@ ${stack}` : ""));
     #entries = [];
     append(name, value, filename) {
       checkArguments(arguments, 2, "append");
-      this.#entries.push(getEntry2(...arguments));
+      this.#entries.push(getEntry(...arguments));
     }
     set(name, value, filename) {
       checkArguments(arguments, 2, "set");
-      this.#entries = setFirst(this.#entries, getEntry2(...arguments));
+      this.#entries = setFirst(this.#entries, getEntry(...arguments));
     }
     get(name) {
       return this.#entries.find((entry) => entry[0] === String(name))?.[1] ?? null;
@@ -7311,7 +6589,7 @@ ${stack}` : ""));
     return String(name).trim().toLowerCase();
   }
   __name(getName, "getName");
-  function getEntry2(name, value, filename) {
+  function getEntry(name, value, filename) {
     return [
       String(name),
       value instanceof Blob ? value instanceof File && filename === void 0 ? value : new File([value], filename ?? value.name ?? "blob", {
@@ -7319,7 +6597,7 @@ ${stack}` : ""));
       }) : String(value)
     ];
   }
-  __name(getEntry2, "getEntry");
+  __name(getEntry, "getEntry");
   function getParts(bytes, boundary) {
     const decoder = new TextDecoder();
     const encode = /* @__PURE__ */ __name((text) => new TextEncoder().encode(text), "encode");
@@ -7395,6 +6673,982 @@ ${value}\r
     };
   }
   __name(getMultipart, "getMultipart");
+
+  // src/file-system.js
+  var pathsByHandle = /* @__PURE__ */ new WeakMap();
+  var most = 512 * 1024 * 1024;
+  var FileSystemHandle = class {
+    static {
+      __name(this, "FileSystemHandle");
+    }
+    constructor(key, path) {
+      checkInternal(key, "FileSystemHandle", "the pickers give them");
+      pathsByHandle.set(this, path);
+    }
+    get kind() {
+      return this instanceof FileSystemDirectoryHandle ? "directory" : "file";
+    }
+    get name() {
+      return natives.fs.info(getPath2(this)).name;
+    }
+    async isSameEntry(other) {
+      return pathsByHandle.get(other) === getPath2(this);
+    }
+    // Granted: scripts on desktop may change what the user's files.
+    async queryPermission() {
+      return "granted";
+    }
+    async requestPermission() {
+      return "granted";
+    }
+  };
+  var FileSystemFileHandle = class extends FileSystemHandle {
+    static {
+      __name(this, "FileSystemFileHandle");
+    }
+    async getFile() {
+      const path = getPath2(this);
+      const { name, lastModified } = natives.fs.info(path);
+      return new File([natives.fs.read(path)], name, {
+        type: getType2(path),
+        lastModified
+      });
+    }
+    // A stream that writes the file on `close()`, starting empty, or with what
+    // the file holds.
+    async createWritable({ keepExistingData = false } = {}) {
+      const path = getPath2(this);
+      return new FileSystemWritableFileStream(
+        internal,
+        path,
+        keepExistingData ? natives.fs.read(path) : new Uint8Array()
+      );
+    }
+  };
+  var FileSystemDirectoryHandle = class extends FileSystemHandle {
+    static {
+      __name(this, "FileSystemDirectoryHandle");
+    }
+    async getFileHandle(name, { create = false } = {}) {
+      return getEntry2(this, name, false, create);
+    }
+    async getDirectoryHandle(name, { create = false } = {}) {
+      return getEntry2(this, name, true, create);
+    }
+    async removeEntry(name, { recursive = false } = {}) {
+      natives.fs.remove(getEntryPath(this, name), recursive);
+    }
+    // The names from the directory down to `handle`, or `null` outside it.
+    async resolve(handle) {
+      const path = pathsByHandle.get(handle);
+      return path ? natives.fs.relative(getPath2(this), path) : null;
+    }
+    // What's in the directory, by name:
+    async *entries() {
+      for (const path of natives.fs.list(getPath2(this))) {
+        yield [natives.fs.info(path).name, createHandle(path)];
+      }
+    }
+    async *keys() {
+      for await (const [name] of this.entries()) yield name;
+    }
+    async *values() {
+      for await (const [, handle] of this.entries()) yield handle;
+    }
+    [Symbol.asyncIterator]() {
+      return this.entries();
+    }
+  };
+  var FileSystemWritableFileStream = class {
+    static {
+      __name(this, "FileSystemWritableFileStream");
+    }
+    #path;
+    #bytes;
+    #position = 0;
+    #isClosed = false;
+    constructor(key, path, bytes) {
+      checkInternal(
+        key,
+        "FileSystemWritableFileStream",
+        "createWritable() gives them"
+      );
+      this.#path = path;
+      this.#bytes = bytes;
+    }
+    // Text, a `Blob`, a buffer or a view at the position, or
+    // `{ type: 'write' | 'seek' | 'truncate', data, position, size }`.
+    async write(data) {
+      const isCommand = data && typeof data === "object" && typeof data.type === "string" && !(data instanceof Blob) && !getBufferBytes(data);
+      const { type, position, size } = isCommand ? data : { type: "write" };
+      if (type === "seek") {
+        return this.seek(position);
+      } else if (type === "truncate") {
+        return this.truncate(size);
+      } else if (type === "write") {
+        if (isCommand) data = data.data;
+        if (data == null) {
+          throw new DOMException(
+            "Invalid write(): the data is missing.",
+            "SyntaxError"
+          );
+        }
+        this.#check();
+        const { bytes } = getBody(data);
+        const start = getCount(position ?? this.#position);
+        const end = getCount(start + bytes.length);
+        if (this.#bytes.length < end) this.#resize(end);
+        this.#bytes.set(bytes, start);
+        this.#position = end;
+      } else {
+        throw new TypeError(`Invalid write() command: '${type}'.`);
+      }
+    }
+    // Where the stream writes next.
+    async seek(position) {
+      if (position == null) {
+        throw new DOMException(
+          "Invalid seek(): the position is missing.",
+          "SyntaxError"
+        );
+      }
+      this.#check();
+      this.#position = getCount(position);
+    }
+    // Its bytes cut, or filled with zeros, to `size`.
+    async truncate(size) {
+      this.#check();
+      this.#resize(getCount(size));
+      this.#position = Math.min(this.#position, this.#bytes.length);
+    }
+    // Write the file, all at once.
+    async close() {
+      this.#check();
+      this.#isClosed = true;
+      natives.fs.write(this.#path, this.#bytes, false);
+    }
+    async abort() {
+      this.#check();
+      this.#isClosed = true;
+    }
+    #check() {
+      if (this.#isClosed) {
+        throw new TypeError("Invalid stream: it is closed.");
+      }
+    }
+    #resize(size) {
+      const bytes = new Uint8Array(size);
+      bytes.set(this.#bytes.subarray(0, size));
+      this.#bytes = bytes;
+    }
+  };
+  defineInterfaces(
+    FileSystemHandle,
+    FileSystemFileHandle,
+    FileSystemDirectoryHandle,
+    FileSystemWritableFileStream
+  );
+  async function showOpenFilePicker2(options = {}) {
+    const paths = pick2(options.multiple ? "openFiles" : "openFile", options);
+    return paths.map((path) => createHandle(path, false));
+  }
+  __name(showOpenFilePicker2, "showOpenFilePicker");
+  async function showSaveFilePicker2(options = {}) {
+    const start = getStart(options);
+    const { suggestedName } = options;
+    const path = suggestedName == null ? start : start ? natives.fs.path(start, String(suggestedName)) : String(suggestedName);
+    const [picked] = pick2("saveFile", options, path);
+    if (!natives.fs.info(picked).exists) {
+      natives.fs.write(picked, new Uint8Array(), false);
+    }
+    return createHandle(picked, false);
+  }
+  __name(showSaveFilePicker2, "showSaveFilePicker");
+  async function showDirectoryPicker2(options = {}) {
+    const [picked] = pick2("chooseDirectory", { startIn: options.startIn });
+    return createHandle(picked, true);
+  }
+  __name(showDirectoryPicker2, "showDirectoryPicker");
+  function getHandlePath(handle) {
+    return pathsByHandle.get(handle) ?? null;
+  }
+  __name(getHandlePath, "getHandlePath");
+  function getPath2(handle) {
+    const path = pathsByHandle.get(handle);
+    if (!path) {
+      throw new TypeError(`Invalid handle: '${handle}', not a FileSystemHandle.`);
+    }
+    return path;
+  }
+  __name(getPath2, "getPath");
+  function getDirectoryHandle(path) {
+    return new FileSystemDirectoryHandle(internal, path);
+  }
+  __name(getDirectoryHandle, "getDirectoryHandle");
+  function createHandle(path, isDirectory = natives.fs.info(path).isDirectory) {
+    const Handle = isDirectory ? FileSystemDirectoryHandle : FileSystemFileHandle;
+    return new Handle(internal, path);
+  }
+  __name(createHandle, "createHandle");
+  function getEntryPath(directory, name) {
+    name = String(name);
+    if (!name || name === "." || name === ".." || /[/\\]/.test(name)) {
+      throw new TypeError(`Invalid name: '${name}'.`);
+    }
+    return natives.fs.path(getPath2(directory), name);
+  }
+  __name(getEntryPath, "getEntryPath");
+  function getEntry2(directory, name, isDirectory, create) {
+    const path = getEntryPath(directory, name);
+    const info = natives.fs.info(path);
+    if (info.exists) {
+      if (info.isDirectory !== isDirectory) {
+        throw new DOMException(
+          `Invalid entry: '${path}' is a ${info.isDirectory ? "directory" : "file"}.`,
+          "TypeMismatchError"
+        );
+      }
+    } else if (create) {
+      if (isDirectory) {
+        natives.fs.makeDirectory(path, false);
+      } else {
+        natives.fs.write(path, new Uint8Array(), false);
+      }
+    } else {
+      throw new DOMException(`Unable to find '${path}'.`, "NotFoundError");
+    }
+    return createHandle(path, isDirectory);
+  }
+  __name(getEntry2, "getEntry");
+  function getCount(value) {
+    const count = Number(value);
+    if (!(count >= 0 && Number.isFinite(count))) {
+      throw new TypeError(`Invalid size: '${value}'.`);
+    }
+    if (count > most) {
+      throw new DOMException(
+        `Unable to write ${count} bytes: more than a file may have here.`,
+        "QuotaExceededError"
+      );
+    }
+    return Math.trunc(count);
+  }
+  __name(getCount, "getCount");
+  function pick2(type, options, path = getStart(options)) {
+    const answer = natives.ask({ type, path, filters: getFilters(options) });
+    const paths = (Array.isArray(answer) ? answer : [answer]).filter(
+      (path2) => typeof path2 === "string"
+    );
+    if (!paths.length) {
+      throw new DOMException("The user aborted a request.", "AbortError");
+    }
+    return paths;
+  }
+  __name(pick2, "pick");
+  function getStart({ startIn }) {
+    if (startIn == null) {
+      return null;
+    } else if (typeof startIn === "object") {
+      const path = getHandlePath(startIn) ?? startIn.path;
+      if (typeof path !== "string") {
+        throw new TypeError(
+          `Invalid startIn: '${startIn}', not a handle or a LocalFile.`
+        );
+      }
+      const info = natives.fs.info(path);
+      return info.isDirectory ? path : info.parent;
+    } else {
+      return natives.fs.userDirectory(String(startIn));
+    }
+  }
+  __name(getStart, "getStart");
+  function getFilters({ types: types2, excludeAcceptAllOption }) {
+    const filters = Array.from(types2 ?? [], ({ description, accept }) => {
+      if (!accept) {
+        throw new TypeError("Invalid file type: its accept is missing.");
+      }
+      const extensions = Object.values(accept).flat().map((extension) => {
+        extension = String(extension);
+        if (!/^\.[^.]/.test(extension)) {
+          throw new TypeError(
+            `Invalid extension: '${extension}', which starts with '.'.`
+          );
+        }
+        return extension.slice(1);
+      });
+      return [
+        description || extensions.map((extension) => `.${extension}`).join(", "),
+        extensions
+      ];
+    });
+    if (filters.length && !excludeAcceptAllOption) {
+      filters.push(["All Files", []]);
+    }
+    return filters;
+  }
+  __name(getFilters, "getFilters");
+
+  // src/documents.js
+  function setupDocuments({ Project, Size }) {
+    const { documents } = natives;
+    Object.defineProperties(Project, {
+      exportFormats: {
+        get: /* @__PURE__ */ __name(() => JSON.parse(documents.getExportFormats()), "get"),
+        configurable: true
+      }
+    });
+    Object.assign(Project, {
+      async open(file) {
+        return documents.open(getPath3(file));
+      },
+      async create(size) {
+        const { width, height } = size ? new Size(size) : {};
+        return documents.create(width, height);
+      }
+    });
+    Object.defineProperties(Project.prototype, {
+      file: {
+        get() {
+          const path = documents.getPath(this);
+          return path ? new LocalFile2(path) : null;
+        },
+        configurable: true
+      },
+      name: {
+        get() {
+          return documents.getName(this);
+        },
+        configurable: true
+      },
+      modified: {
+        get() {
+          return documents.isModified(this);
+        },
+        configurable: true
+      }
+    });
+    Object.assign(Project.prototype, {
+      async save(file) {
+        checkDocument(this);
+        const path = file ? getPath3(file) : this.file?.path;
+        if (path) {
+          await documents.save(this, path);
+        } else {
+          throw new TypeError(`Unable to save '${this.name}' without a file.`);
+        }
+      },
+      async export(file, { format: format2 } = {}) {
+        checkDocument(this);
+        const path = getPath3(file);
+        const extension = path.match(/\.([^./]+)$/)?.[1].toLowerCase();
+        const entry = Project.exportFormats.find(
+          (entry2) => format2 ? entry2.format === format2 : entry2.extensions.includes(extension)
+        );
+        if (entry) {
+          await documents.export(this, path, entry.format);
+        } else {
+          throw new TypeError(`Unknown export format: '${format2 ?? extension}'.`);
+        }
+      },
+      async show() {
+        checkDocument(this);
+        await documents.show(this);
+      },
+      async close({ discard = false } = {}) {
+        checkDocument(this);
+        if (discard || !this.modified) {
+          await documents.close(this);
+        } else {
+          throw new Error(
+            `Unable to close '${this.name}': it has unsaved changes.`
+          );
+        }
+      }
+    });
+  }
+  __name(setupDocuments, "setupDocuments");
+  function checkDocument(project) {
+    if (!project.name) {
+      throw new TypeError("Invalid project: not a document of the app.");
+    }
+  }
+  __name(checkDocument, "checkDocument");
+  function getPath3(file) {
+    const path = file instanceof LocalFile2 ? file.path : typeof file === "string" ? natives.fs.path(file) : getHandlePath(file);
+    if (path) return path;
+    throw new TypeError(`Invalid file: '${file}'.`);
+  }
+  __name(getPath3, "getPath");
+
+  // src/artboards.js
+  function setupArtboards({ Project, Rectangle }) {
+    const { artboards } = natives;
+    const getEntries = /* @__PURE__ */ __name((project) => project.name ? JSON.parse(artboards.get(project)) : [], "getEntries");
+    class Artboard {
+      static {
+        __name(this, "Artboard");
+      }
+      constructor(project, id) {
+        this.project = project;
+        this._id = id;
+      }
+      _getEntry(entries = getEntries(this.project)) {
+        const entry = entries.find(({ id }) => id === this._id);
+        if (entry) return entry;
+        throw new TypeError("Invalid artboard: it was removed.");
+      }
+      get index() {
+        const entries = getEntries(this.project);
+        return entries.indexOf(this._getEntry(entries));
+      }
+      get name() {
+        return this._getEntry().name;
+      }
+      set name(name) {
+        this._getEntry();
+        artboards.set(this.project, this._id, JSON.stringify({ name }));
+      }
+      get bounds() {
+        return new Rectangle(this._getEntry().bounds);
+      }
+      set bounds(bounds) {
+        const { name, locked } = this._getEntry();
+        if (locked) {
+          throw new Error(`Unable to move '${name}': it is locked.`);
+        }
+        const { x: x3, y: y2, width, height } = new Rectangle(bounds);
+        artboards.set(
+          this.project,
+          this._id,
+          JSON.stringify({ bounds: { x: x3, y: y2, width, height } })
+        );
+      }
+      get locked() {
+        return this._getEntry().locked;
+      }
+      remove() {
+        const entries = getEntries(this.project);
+        const { name, locked } = this._getEntry(entries);
+        if (locked) {
+          throw new Error(`Unable to remove '${name}': it is locked.`);
+        } else if (entries.length === 1) {
+          throw new Error(
+            `Unable to remove '${name}': a document keeps one artboard.`
+          );
+        }
+        artboards.remove(this.project, this._id);
+      }
+    }
+    Object.defineProperties(Project.prototype, {
+      artboards: {
+        get() {
+          return getEntries(this).map(({ id }) => new Artboard(this, id));
+        },
+        configurable: true
+      },
+      activeArtboard: {
+        get() {
+          return this.name ? new Artboard(this, artboards.getActive(this)) : null;
+        },
+        set(artboard) {
+          if (artboard instanceof Artboard && artboard.project === this) {
+            artboard._getEntry();
+            artboards.setActive(this, artboard._id);
+          } else {
+            throw new TypeError(`Invalid artboard: '${artboard}'.`);
+          }
+        },
+        configurable: true
+      }
+    });
+    Object.assign(Project.prototype, {
+      addArtboard({ bounds, name = "" }) {
+        checkDocument(this);
+        const { x: x3, y: y2, width, height } = new Rectangle(bounds);
+        const id = artboards.add(
+          this,
+          JSON.stringify({ name, bounds: { x: x3, y: y2, width, height } })
+        );
+        return new Artboard(this, id);
+      }
+    });
+  }
+  __name(setupArtboards, "setupArtboards");
+
+  // src/swatches.js
+  function setupSwatches({
+    Project,
+    SwatchDefinition,
+    PatternDefinition
+  }) {
+    const { swatches } = natives;
+    Object.defineProperties(Project.prototype, {
+      swatches: {
+        get() {
+          if (this.name) {
+            const definitionsByKey = new Map(
+              [...this.swatchDefinitions, ...this.patternDefinitions].map(
+                (definition) => [definition.key, definition]
+              )
+            );
+            return JSON.parse(swatches.getKeys(this)).map(
+              (key) => definitionsByKey.get(key)
+            );
+          } else {
+            return [];
+          }
+        },
+        configurable: true
+      }
+    });
+    Object.assign(Project.prototype, {
+      addSwatch(definition, { group = null, global: global2, spot } = {}) {
+        checkDocument(this);
+        if (definition.key != null) {
+          throw new Error(
+            `Unable to add '${definition.name}': it is a swatch already.`
+          );
+        }
+        if (definition instanceof SwatchDefinition) {
+          definition.global = global2 ?? definition.global;
+          definition.spot = spot ?? definition.spot;
+        }
+        swatches.add(this, definition, group);
+        return definition;
+      }
+    });
+    for (const { prototype } of [SwatchDefinition, PatternDefinition]) {
+      Object.defineProperties(prototype, {
+        group: {
+          get() {
+            return this.key != null ? swatches.getGroup(this.project, this.key) : null;
+          },
+          configurable: true
+        }
+      });
+      Object.assign(prototype, {
+        remove() {
+          if (this.key != null) {
+            this._unlink?.();
+            swatches.remove(this.project, this.key);
+          } else {
+            throw new Error(`Unable to remove '${this.name}': it is no swatch.`);
+          }
+        }
+      });
+    }
+  }
+  __name(setupSwatches, "setupSwatches");
+
+  // src/effects.js
+  function watchEffects(Effect) {
+    const { add, remove: remove2 } = Effect;
+    Effect.add = function(effect) {
+      natives.effects.define(
+        effect.type,
+        effect.label,
+        JSON.stringify(effect.parameters),
+        effect.interactive === true
+      );
+      return add.call(this, effect);
+    };
+    Effect.remove = function(effect) {
+      const removed = remove2.call(this, effect);
+      if (removed) natives.effects.forget(effect.type);
+      return removed;
+    };
+  }
+  __name(watchEffects, "watchEffects");
+  function applyEffect(scope, type, parameters, art, key) {
+    const { Effect, EffectInstance, importJSON, project, settings } = scope;
+    const { insertItems } = settings;
+    settings.insertItems = false;
+    try {
+      const effect = Effect.get(type);
+      const input = importJSON(art);
+      const instance = new EffectInstance({ type, parameters });
+      const item = project.getItemByKey(key)?.clone();
+      const output = effect?.onApply?.call(instance, { art: input, item }) ?? input;
+      return output.exportJSON();
+    } finally {
+      settings.insertItems = insertItems;
+    }
+  }
+  __name(applyEffect, "applyEffect");
+
+  // src/overlay.js
+  var overlay = null;
+  function drawOverlay(project, matrix, width, height, pixelRatio) {
+    if (!project.hasDrawHandlers()) {
+      overlay = null;
+      return null;
+    }
+    width = Math.round(width * pixelRatio);
+    height = Math.round(height * pixelRatio);
+    if (overlay?.width !== width || overlay.height !== height) {
+      overlay = new OffscreenCanvas(width, height);
+    }
+    const ctx = overlay.getContext("2d");
+    ctx.save();
+    try {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.scale(pixelRatio, pixelRatio);
+      project.draw(ctx, matrix, pixelRatio);
+    } finally {
+      ctx.restore();
+    }
+    return canvasSurface(overlay) ?? ctx.getImageData(0, 0, width, height);
+  }
+  __name(drawOverlay, "drawOverlay");
+
+  // src/dom-exception.js
+  var constants = [
+    ["IndexSizeError", "INDEX_SIZE_ERR"],
+    ["DOMStringSizeError", "DOMSTRING_SIZE_ERR"],
+    ["HierarchyRequestError", "HIERARCHY_REQUEST_ERR"],
+    ["WrongDocumentError", "WRONG_DOCUMENT_ERR"],
+    ["InvalidCharacterError", "INVALID_CHARACTER_ERR"],
+    ["NoDataAllowedError", "NO_DATA_ALLOWED_ERR"],
+    ["NoModificationAllowedError", "NO_MODIFICATION_ALLOWED_ERR"],
+    ["NotFoundError", "NOT_FOUND_ERR"],
+    ["NotSupportedError", "NOT_SUPPORTED_ERR"],
+    ["InUseAttributeError", "INUSE_ATTRIBUTE_ERR"],
+    ["InvalidStateError", "INVALID_STATE_ERR"],
+    ["SyntaxError", "SYNTAX_ERR"],
+    ["InvalidModificationError", "INVALID_MODIFICATION_ERR"],
+    ["NamespaceError", "NAMESPACE_ERR"],
+    ["InvalidAccessError", "INVALID_ACCESS_ERR"],
+    ["ValidationError", "VALIDATION_ERR"],
+    ["TypeMismatchError", "TYPE_MISMATCH_ERR"],
+    ["SecurityError", "SECURITY_ERR"],
+    ["NetworkError", "NETWORK_ERR"],
+    ["AbortError", "ABORT_ERR"],
+    ["URLMismatchError", "URL_MISMATCH_ERR"],
+    ["QuotaExceededError", "QUOTA_EXCEEDED_ERR"],
+    ["TimeoutError", "TIMEOUT_ERR"],
+    ["InvalidNodeTypeError", "INVALID_NODE_TYPE_ERR"],
+    ["DataCloneError", "DATA_CLONE_ERR"]
+  ];
+  var codes = new Map(constants.map(([name], index) => [name, index + 1]));
+  var DOMException2 = class extends Error {
+    static {
+      __name(this, "DOMException");
+    }
+    #name;
+    constructor(message = "", name = "Error") {
+      super(message);
+      this.#name = String(name);
+    }
+    get name() {
+      return this.#name;
+    }
+    get code() {
+      return codes.get(this.#name) ?? 0;
+    }
+  };
+  defineConstants(
+    DOMException2,
+    Object.fromEntries(
+      constants.map(([, constant], index) => [constant, index + 1])
+    )
+  );
+  defineInterfaces(DOMException2);
+
+  // src/encoding.js
+  var TextEncoder2 = class {
+    static {
+      __name(this, "TextEncoder");
+    }
+    get encoding() {
+      return "utf-8";
+    }
+    encode(text = "") {
+      return natives.encoding.encode(String(text));
+    }
+    // As much of `text` as fits in `bytes`, whole characters only.
+    encodeInto(text, bytes) {
+      if (!(bytes instanceof Uint8Array)) {
+        throw new TypeError("Invalid encodeInto(): the bytes are no Uint8Array.");
+      }
+      text = String(text);
+      let read2 = 0;
+      let written = 0;
+      for (const char of text) {
+        const point = char.codePointAt(0);
+        const length = point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
+        if (written + length > bytes.length) break;
+        read2 += char.length;
+        written += length;
+      }
+      if (read2) bytes.set(natives.encoding.encode(text.slice(0, read2)));
+      return { read: read2, written };
+    }
+  };
+  var encodings = {
+    "utf-8": [
+      "unicode-1-1-utf-8",
+      "unicode11utf8",
+      "unicode20utf8",
+      "utf-8",
+      "utf8",
+      "x-unicode20utf8"
+    ],
+    "utf-16be": ["unicodefffe", "utf-16be"],
+    "utf-16le": [
+      "csunicode",
+      "iso-10646-ucs-2",
+      "ucs-2",
+      "unicode",
+      "unicodefeff",
+      "utf-16",
+      "utf-16le"
+    ]
+  };
+  var TextDecoder2 = class {
+    static {
+      __name(this, "TextDecoder");
+    }
+    #encoding;
+    #fatal;
+    #ignoreBOM;
+    // The bytes of a character a streamed chunk ended in the middle of, and
+    // whether the stream is yet to start:
+    #pending = new Uint8Array();
+    #isStart = true;
+    constructor(label = "utf-8", { fatal = false, ignoreBOM = false } = {}) {
+      label = String(label).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "").replace(/[A-Z]/g, (char) => char.toLowerCase());
+      this.#encoding = Object.keys(encodings).find(
+        (name) => encodings[name].includes(label)
+      );
+      if (!this.#encoding) {
+        throw new RangeError(
+          `Unsupported encoding: '${label}', only UTF-8 and UTF-16.`
+        );
+      }
+      this.#fatal = !!fatal;
+      this.#ignoreBOM = !!ignoreBOM;
+    }
+    get encoding() {
+      return this.#encoding;
+    }
+    get fatal() {
+      return this.#fatal;
+    }
+    get ignoreBOM() {
+      return this.#ignoreBOM;
+    }
+    // A buffer's or a view's bytes as text: invalid sequences replaced, or a
+    // `TypeError` when the decoder is `fatal`.
+    decode(input = new Uint8Array(), { stream = false } = {}) {
+      const given = getBufferBytes(input) ?? new Uint8Array(input);
+      let bytes = given;
+      if (this.#pending.length) {
+        bytes = new Uint8Array(this.#pending.length + given.length);
+        bytes.set(this.#pending);
+        bytes.set(given, this.#pending.length);
+      }
+      const isUTF8 = this.#encoding === "utf-8";
+      const isBigEndian = this.#encoding === "utf-16be";
+      const end = !stream ? bytes.length : bytes.length - (isUTF8 ? getIncomplete(bytes) : getIncompleteUTF16(bytes, isBigEndian));
+      this.#pending = bytes.slice(end);
+      const part = bytes.subarray(0, end);
+      let text = isUTF8 ? natives.encoding.decode(part, this.#fatal) : decodeUTF16(part, isBigEndian, this.#fatal);
+      if (text === null) {
+        this.#pending = new Uint8Array();
+        this.#isStart = true;
+        throw new TypeError(
+          `Invalid ${this.#encoding}: the data is not valid ${this.#encoding}.`
+        );
+      }
+      const isStart = this.#isStart;
+      this.#isStart = !stream || isStart && !text;
+      if (isStart && !this.#ignoreBOM && text.startsWith("\uFEFF")) {
+        text = text.slice(1);
+      }
+      return text;
+    }
+  };
+  var TextEncoderStream = class {
+    static {
+      __name(this, "TextEncoderStream");
+    }
+    #transform;
+    constructor() {
+      const encoder = new TextEncoder2();
+      let pending = "";
+      this.#transform = new TransformStream({
+        transform(chunk, controller) {
+          let text = pending + String(chunk);
+          pending = /[\ud800-\udbff]$/.test(text) ? text.slice(-1) : "";
+          if (pending) text = text.slice(0, -1);
+          if (text) controller.enqueue(encoder.encode(text));
+        },
+        flush(controller) {
+          if (pending) controller.enqueue(encoder.encode(pending));
+        }
+      });
+    }
+    get encoding() {
+      return "utf-8";
+    }
+    get readable() {
+      return this.#transform.readable;
+    }
+    get writable() {
+      return this.#transform.writable;
+    }
+  };
+  var TextDecoderStream = class {
+    static {
+      __name(this, "TextDecoderStream");
+    }
+    #decoder;
+    #transform;
+    constructor(label, options) {
+      const decoder = this.#decoder = new TextDecoder2(label, options);
+      this.#transform = new TransformStream({
+        transform(chunk, controller) {
+          if (!getBufferBytes(chunk)) {
+            throw new TypeError(`Invalid chunk: '${chunk}', not a buffer.`);
+          }
+          const text = decoder.decode(chunk, { stream: true });
+          if (text) controller.enqueue(text);
+        },
+        flush(controller) {
+          const text = decoder.decode();
+          if (text) controller.enqueue(text);
+        }
+      });
+    }
+    get encoding() {
+      return this.#decoder.encoding;
+    }
+    get fatal() {
+      return this.#decoder.fatal;
+    }
+    get ignoreBOM() {
+      return this.#decoder.ignoreBOM;
+    }
+    get readable() {
+      return this.#transform.readable;
+    }
+    get writable() {
+      return this.#transform.writable;
+    }
+  };
+  defineInterfaces(TextEncoder2, TextDecoder2, TextEncoderStream, TextDecoderStream);
+  function getIncomplete(bytes) {
+    for (let back = 1; back <= Math.min(3, bytes.length); back++) {
+      const lead = bytes[bytes.length - back];
+      if (lead < 128 || lead >= 192) {
+        const length = lead < 194 || lead > 244 ? 1 : lead >= 240 ? 4 : lead >= 224 ? 3 : 2;
+        if (length <= back) return 0;
+        const second = bytes[bytes.length - back + 1];
+        const [lower, upper] = lead === 224 ? [160, 191] : lead === 237 ? [128, 159] : lead === 240 ? [144, 191] : lead === 244 ? [128, 143] : [128, 191];
+        return back === 1 || second >= lower && second <= upper ? back : 0;
+      }
+    }
+    return 0;
+  }
+  __name(getIncomplete, "getIncomplete");
+  function getIncompleteUTF16(bytes, isBigEndian) {
+    const odd = bytes.length % 2;
+    const end = bytes.length - odd;
+    const unit = end >= 2 ? getUnit(bytes, end - 2, isBigEndian) : 0;
+    return odd + (isLead(unit) ? 2 : 0);
+  }
+  __name(getIncompleteUTF16, "getIncompleteUTF16");
+  function decodeUTF16(bytes, isBigEndian, isFatal) {
+    const isOdd = bytes.length % 2 === 1;
+    let count = bytes.length >> 1;
+    if (isOdd && count && isLead(getUnit(bytes, 2 * count - 2, isBigEndian))) {
+      count--;
+    }
+    const units2 = new Uint16Array(count);
+    for (let i2 = 0; i2 < units2.length; i2++) {
+      units2[i2] = getUnit(bytes, 2 * i2, isBigEndian);
+    }
+    let text = "";
+    for (let i2 = 0; i2 < units2.length; i2 += 8192) {
+      text += String.fromCharCode(...units2.subarray(i2, i2 + 8192));
+    }
+    const decoded = toUSVString(text) + (isOdd ? "\uFFFD" : "");
+    return isFatal && decoded !== text ? null : decoded;
+  }
+  __name(decodeUTF16, "decodeUTF16");
+  function getUnit(bytes, index, isBigEndian) {
+    const [high, low] = isBigEndian ? [bytes[index], bytes[index + 1]] : [bytes[index + 1], bytes[index]];
+    return high << 8 | low;
+  }
+  __name(getUnit, "getUnit");
+  function isLead(unit) {
+    return unit >= 55296 && unit <= 56319;
+  }
+  __name(isLead, "isLead");
+
+  // src/event-source.js
+  var states2 = { CONNECTING: 0, OPEN: 1, CLOSED: 2 };
+  var EventSource = class extends EventTarget {
+    static {
+      __name(this, "EventSource");
+    }
+    #url;
+    #withCredentials;
+    #origin = "";
+    #readyState = states2.CONNECTING;
+    // `null` once the connection is closed:
+    #number;
+    constructor(url, { withCredentials = false } = {}) {
+      checkArguments(arguments, 1, "EventSource");
+      super();
+      try {
+        this.#url = new URL(url).href;
+      } catch {
+        throw new DOMException(`Invalid URL: '${url}'.`, "SyntaxError");
+      }
+      this.#withCredentials = !!withCredentials;
+      this.#number = natives.eventSource.open(
+        this.#url,
+        (received) => this.#receive(received)
+      );
+    }
+    get url() {
+      return this.#url;
+    }
+    get withCredentials() {
+      return this.#withCredentials;
+    }
+    get readyState() {
+      return this.#readyState;
+    }
+    close() {
+      if (this.#number !== null) {
+        natives.eventSource.close(this.#number);
+        this.#number = null;
+      }
+      this.#readyState = states2.CLOSED;
+    }
+    // What the runtime read: `{ state, … }`, `state` one of 'open', 'event',
+    // 'reconnecting' and 'failed'.
+    #receive({ state, url, type, data, lastEventId }) {
+      if (state === "open") {
+        this.#readyState = states2.OPEN;
+        this.#origin = new URL(url).origin;
+        this.dispatchEvent(new Event("open"));
+      } else if (state === "event") {
+        const origin = this.#origin;
+        this.dispatchEvent(new MessageEvent(type, { data, lastEventId, origin }));
+      } else {
+        this.#readyState = state === "reconnecting" ? states2.CONNECTING : states2.CLOSED;
+        if (state === "failed") this.#number = null;
+        this.dispatchEvent(new Event("error"));
+      }
+    }
+  };
+  defineConstants(EventSource, states2);
+  defineEventHandlers(EventSource.prototype, "open", "message", "error");
+  defineInterfaces(EventSource);
 
   // src/rejections.js
   var reasonsByPromise = /* @__PURE__ */ new WeakMap();
@@ -7987,14 +8241,14 @@ ${value}\r
         file: file ? new LocalFile2(file) : null,
         directory: directory ? new LocalFile2(directory) : null,
         keepAlive: false,
-        preferences: preferences ? paper.Base.importJSON(preferences) : {}
+        preferences: preferences ? paper.importJSON(preferences) : {}
       }
     });
   }
   __name(setScript, "setScript");
   function getPreferences() {
     const preferences = globalThis.script?.preferences;
-    return preferences ? paper.Base.exportJSON(preferences) : null;
+    return preferences ? paper.exportJSON(preferences) : null;
   }
   __name(getPreferences, "getPreferences");
   function keepsAlive() {
@@ -9852,10 +10106,12 @@ ${value}\r
   inject(globalThis, { Palette });
   Object.assign(natives, { takePalettes, hasPalettes, handlePaletteEvent });
   Object.assign(natives, { watchEffects, applyEffect });
+  Object.assign(natives, { setupDocuments });
+  Object.assign(natives, { setupArtboards, setupSwatches });
   Object.assign(natives, { drawOverlay });
   setupKeys();
   Object.assign(natives, { dispatchKey, hasKeyListeners });
-  Object.assign(natives, { getSelectedKeys, getSelectedSegments });
+  Object.assign(natives, { getSelection });
   Object.assign(natives, { getPaths });
   Object.assign(natives, {
     executeScript,
@@ -9865,33 +10121,29 @@ ${value}\r
     keepsAlive
   });
   Object.assign(natives, { formatError });
-  function getSelectedKeys(project) {
-    return JSON.stringify(
-      project.selectedItems.map((item) => item.key).filter((key) => Number.isFinite(key))
-    );
-  }
-  __name(getSelectedKeys, "getSelectedKeys");
-  function getSelectedSegments(project) {
-    const selected = /* @__PURE__ */ new Map();
+  function getSelection(project) {
+    const keys = [];
+    const segments = /* @__PURE__ */ new Map();
     for (const item of project.selectedItems) {
+      if (Number.isFinite(item.key)) keys.push(item.key);
       if (item.className !== "Path") continue;
       const { parent } = item;
       const compound = parent?.className === "CompoundPath" ? parent : null;
       const key = compound ? compound.key : item.key;
       if (!Number.isFinite(key)) continue;
       const subpath = compound ? item.index : 0;
-      const segments = item.segments.filter((segment) => segment.selected).map((segment) => [subpath, segment.index]);
-      if (segments.length > 0) {
-        selected.set(key, [...selected.get(key) ?? [], ...segments]);
+      const selected = item.segments.filter((segment) => segment.selected).map((segment) => [subpath, segment.index]);
+      if (selected.length > 0) {
+        segments.set(key, [...segments.get(key) ?? [], ...selected]);
       }
     }
-    return JSON.stringify([...selected]);
+    return JSON.stringify({ keys, segments: [...segments] });
   }
-  __name(getSelectedSegments, "getSelectedSegments");
+  __name(getSelection, "getSelection");
   function getPaths(scope, json) {
-    const { Base, Path } = scope;
+    const { importJSON, Path } = scope;
     const paths = [];
-    for (const item of JSON.parse(json).map((data) => Base.importJSON(data))) {
+    for (const item of JSON.parse(json).map((data) => importJSON(data))) {
       const found = item instanceof Path ? [item] : item.getItems({ class: Path });
       for (const path of found) {
         const matrix = path.globalMatrix;

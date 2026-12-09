@@ -510,7 +510,7 @@ var Scriptographer = new function() {
             insertItems = settings.insertItems;
         settings.insertItems = false;
         try {
-            var item = scope.Base.importJSON(art),
+            var item = scope.importJSON(art),
                 paths = item instanceof paper.Path ? [item]
                     : item.getItems({ class: paper.Path });
             return paths.map(function(path) {
