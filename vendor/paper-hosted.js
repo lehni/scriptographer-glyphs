@@ -9,7 +9,7 @@
  *
  * All rights reserved.
  *
- * Date: Wed Dec 9 10:22:20 2026 +0100
+ * Date: Wed Dec 9 16:36:29 2026 +0100
  *
  ***
  *
@@ -4372,8 +4372,9 @@ var paper = (function() {
 		}
 		once(type, func) {
 			const handler = function(...args) {
-				func.apply(this, args);
+				const result = func.apply(this, args);
 				this.off(type, handler);
+				return result;
 			};
 			return this.on(type, handler);
 		}
@@ -5818,8 +5819,89 @@ var paper = (function() {
 	function getPathLength(path) {
 		return getStrokeCurves(path).reduce((sum, v) => sum + getCurveLength(v), 0);
 	}
-	function getPathDashes(path, dashArray, dashOffset = 0) {
-		if (!dashArray.some((dash) => dash > 0) || dashArray.some((dash) => dash < 0)) return null;
+	function getDashPattern(path, dashArray, dashOffset = 0, dashAlignment = "exact") {
+		const curves = dashAlignment === "corners" && isDashing(dashArray) ? getStrokeCurves(path).map((v) => ({
+			v,
+			length: getCurveLength(v)
+		})).filter(({ length }) => length > GEOMETRIC_EPSILON) : [];
+		const count = curves.length;
+		if (!count) return {
+			dashArray,
+			dashOffset
+		};
+		const { closed } = path;
+		const pattern = dashArray.length % 2 ? [...dashArray, ...dashArray] : dashArray;
+		const period = pattern.reduce((sum, length) => sum + length, 0);
+		const lengths = [];
+		let start = 0;
+		let length = 0;
+		let run = 0;
+		const isCornerAfter = (i) => (closed || i < count - 1) && isCorner(curves[i].v, curves[(i + 1) % count].v);
+		const add = (length, isDash) => {
+			if (isDash === !(lengths.length % 2)) lengths.push(length);
+			else lengths[lengths.length - 1] += length;
+		};
+		const first = closed ? (curves.findIndex((_, i) => isCornerAfter(i)) + 1) % count : 0;
+		for (let step = 0; step < count; step++) {
+			const i = (first + step) % count;
+			const curve = curves[i];
+			if (i < first) start += curve.length;
+			length += curve.length;
+			run += curve.length;
+			if (step === count - 1 || isCornerAfter(i)) {
+				const periods = Math.max(1, Math.round(run / period));
+				const scale = run / (periods * period);
+				for (let j = 0; j < periods; j++) {
+					pattern.forEach((dash, k) => add(k ? dash * scale : dash * scale / 2, !(k % 2)));
+					add(pattern[0] * scale / 2, true);
+				}
+				run = 0;
+			}
+		}
+		if (closed) {
+			const last = lengths.pop();
+			lengths[0] += last;
+			return {
+				dashArray: lengths,
+				dashOffset: modulo(last - start, length)
+			};
+		}
+		lengths.push(length);
+		return {
+			dashArray: lengths,
+			dashOffset: 0
+		};
+	}
+	function isCorner(v1, v2) {
+		const [x1, y1] = getEndDirection(v1, true);
+		const [x2, y2] = getEndDirection(v2, false);
+		return !Point.isCollinear(x1, y1, x2, y2) || x1 * x2 + y1 * y2 < 0;
+	}
+	function getEndDirection(v, isEnd) {
+		const [i, ...others] = isEnd ? [
+			6,
+			4,
+			2,
+			0
+		] : [
+			0,
+			2,
+			4,
+			6
+		];
+		for (const j of others) {
+			const x = v[j] - v[i];
+			const y = v[j + 1] - v[i + 1];
+			if (Math.hypot(x, y) > 1e-7) return isEnd ? [-x, -y] : [x, y];
+		}
+		return [0, 0];
+	}
+	function isDashing(dashArray) {
+		return dashArray.some((dash) => dash > 0) && !dashArray.some((dash) => dash < 0);
+	}
+	function getPathDashes(path, pattern, offset = 0, align = "exact") {
+		if (!isDashing(pattern)) return null;
+		const { dashArray, dashOffset } = getDashPattern(path, pattern, offset, align);
 		const count = dashArray.length;
 		const curves = getStrokeCurves(path);
 		const lengths = curves.map((v) => getCurveLength(v));
@@ -5871,6 +5953,16 @@ var paper = (function() {
 			const to = from + getDash(j++);
 			if (min$22(to, length) - max$22(from, 0) > 1e-7) addDash(max$22(from, 0), min$22(to, length));
 			from = to + getDash(j++);
+		}
+		const first = dashes[0];
+		const last = dashes.at(-1);
+		if (path.closed && first !== last && first.from === 0 && last.to === length) {
+			const [start, ...rest] = first.path.segments;
+			const segments = last.path.segments;
+			segments.at(-1)[2] = start[2];
+			segments.push(...rest);
+			last.to = length + first.to;
+			dashes.shift();
 		}
 		return dashes;
 	}
@@ -9505,7 +9597,9 @@ var paper = (function() {
 			return Color.#create(type, this._convert(type), this.#alpha);
 		}
 		/**
-		* The type of the color as a string.
+		* The type of the color as a string. Setting it converts the color to
+		* one of the color spaces `'rgb'`, `'gray'`, `'hsb'` and `'hsl'`, as
+		* {@link #convert(type)} does.
 		*
 		* @values 'rgb', 'gray', 'hsb', 'hsl', 'gradient', 'pattern'
 		*
@@ -10584,6 +10678,7 @@ var paper = (function() {
 		miterLimit: 10,
 		dashOffset: 0,
 		dashArray: [],
+		dashAlignment: "exact",
 		paintOrder: "fill",
 		shadowColor: null,
 		shadowBlur: 0,
@@ -10646,6 +10741,7 @@ var paper = (function() {
 		strokeJoin: Change.STROKE,
 		dashArray: Change.STROKE,
 		dashOffset: Change.STROKE,
+		dashAlignment: Change.STROKE,
 		strokeScaling: Change.STROKE | Change.GEOMETRY,
 		miterLimit: Change.STROKE,
 		shadowColor: Change.STROKE,
@@ -12295,7 +12391,7 @@ var paper = (function() {
 			if (children) parent.insertChildren(index in children ? index : void 0, [this]);
 		}
 		equals(item) {
-			return item === this || item && this.className === item.className && this._style.equals(item._style) && this._matrix.equals(item._matrix) && this._locked === item._locked && this._visible === item._visible && this._blendMode === item._blendMode && this._opacity === item._opacity && this._clipMask === item._clipMask && this._guide === item._guide && equals(this._textWrap, item._textWrap) && this._equals(item) || false;
+			return item === this || item && this.className === item.className && this._style.equals(item._style) && this._matrix.equals(item._matrix) && this._locked === item._locked && this._visible === item._visible && this._blendMode === item._blendMode && this._opacity === item._opacity && this._clipMask === item._clipMask && this._guide === item._guide && equals(this._textWrap, item._textWrap) && equals(this.effects, item.effects) && this._equals(item) || false;
 		}
 		/**
 		* Performs the part of #equals() that subclasses override. When it is called,
@@ -14066,8 +14162,10 @@ var paper = (function() {
 			if (child) child.clipMask = clipped;
 		}
 		/**
-		* Replaces the group with its children, which keep their appearance: the
+		* Replaces the group with its children, which keep their place: the
 		* group's matrix is applied to them, and its clipping mask is released.
+		* The group's own appearance, its opacity, blend mode and effects, goes
+		* with it.
 		*
 		* @return the children, or `null` if the group has no parent
 		*/
@@ -14264,6 +14362,13 @@ var paper = (function() {
 		activate() {
 			this._project._activeLayer = this;
 		}
+		_insertAt(item, offset) {
+			const project = this._project;
+			const isActive = project._activeLayer === this;
+			const inserted = super._insertAt(item, offset);
+			if (isActive && item._getOwner() === project) this.activate();
+			return inserted;
+		}
 		_hitTestSelf() {
 			return null;
 		}
@@ -14443,15 +14548,22 @@ var paper = (function() {
 		_drawGeometry(ctx, matrix) {
 			const type = this._type;
 			const radius = this._radius;
-			const isCircle = type === "circle";
-			if (!matrix && isCircle) ctx.arc(0, 0, radius, 0, PI$4 * 2, true);
-			else {
+			if (!matrix && type === "circle") {
+				ctx.arc(0, 0, radius, 0, PI$4 * 2, true);
+				ctx.closePath();
+			} else if (!matrix && type === "rectangle" && radius.isZero()) {
 				const { width, height } = this._size;
-				const size = isCircle ? new Size(radius) : radius;
-				if (!matrix && type === "rectangle" && size.isZero()) ctx.rect(-width / 2, -height / 2, width, height);
-				else drawSegments$1(ctx, type === "rectangle" ? createRectangle(new Rectangle(-width / 2, -height / 2, width, height), size) : createEllipse(new Point(), size), matrix);
-			}
-			ctx.closePath();
+				ctx.rect(-width / 2, -height / 2, width, height);
+			} else drawPathValues(ctx, this._getPathValues(null)[0], matrix);
+		}
+		_getPathValues(matrix) {
+			const { width, height } = this._size;
+			const radius = this._radius;
+			const segments = this._type === "rectangle" ? createRectangle(new Rectangle(-width / 2, -height / 2, width, height), radius) : createEllipse(new Point(), this._type === "circle" ? new Size(radius) : radius);
+			return [{
+				segments: matrix ? transformSegments(segments, matrix) : segments,
+				closed: true
+			}];
 		}
 		_canComposite() {
 			return !(this.hasFill() && this.hasStroke());
@@ -14524,24 +14636,6 @@ var paper = (function() {
 				const center = corner.subtract(dir.multiply(radius));
 				if (new Rectangle(corner, center).contains(point)) return center;
 			}
-		}
-	}
-	function drawSegments$1(ctx, segments, matrix) {
-		const coords = segments.flatMap(([[x, y], [inX, inY], [outX, outY]]) => [
-			x + inX,
-			y + inY,
-			x,
-			y,
-			x + outX,
-			y + outY
-		]);
-		matrix?.transform(coords, coords, coords.length / 2);
-		const { length } = coords;
-		ctx.moveTo(coords[2], coords[3]);
-		for (let i = 0; i < length; i += 6) {
-			const j = (i + 6) % length;
-			if (coords[i + 4] === coords[i + 2] && coords[i + 5] === coords[i + 3] && coords[j] === coords[j + 2] && coords[j + 1] === coords[j + 3]) ctx.lineTo(coords[j + 2], coords[j + 3]);
-			else ctx.bezierCurveTo(coords[i + 4], coords[i + 5], coords[j], coords[j + 1], coords[j + 2], coords[j + 3]);
 		}
 	}
 
@@ -15863,9 +15957,14 @@ var paper = (function() {
 		* @param element the HTML canvas element that should be used as the element
 		*     for the view, or an ID string by which to find the element, or the
 		*     size of the canvas to be created for usage in a web worker.
+		* @param [options] the options of the project
+		* @option [options.activate=true] {Boolean} whether the project becomes
+		*     the active one, see {@link #activate()}. With `false`, it only does
+		*     so if the scope has no active project, so hosts can open projects in
+		*     the background without emitting events.
 		*/
-		constructor(element) {
-			super(true);
+		constructor(element, options) {
+			super(options?.activate ?? true);
 			this._currentStyle = Style._create(null, null, this);
 			this._view = View.create(this, element ?? getCanvas({
 				width: 1,
@@ -16163,6 +16262,7 @@ var paper = (function() {
 		}
 		#insertLayer(index, layer) {
 			if (layer instanceof Layer) {
+				const isActive = this._activeLayer === layer;
 				layer._remove({ notifySelf: false });
 				splice(this._children, [layer], index, 0);
 				layer._setProject(this);
@@ -16170,7 +16270,7 @@ var paper = (function() {
 				const name = layer._name;
 				if (name) layer.name = name;
 				if (this._changes) layer._changed(Change.INSERTION);
-				if (!this._activeLayer) this._activeLayer = layer;
+				if (isActive || !this._activeLayer) this._activeLayer = layer;
 				return layer;
 			} else return null;
 		}
@@ -16909,7 +17009,7 @@ var paper = (function() {
 			const isStrokeFirst = hasStroke && style.paintOrder === "stroke";
 			setStyles(item, ctx, param, viewMatrix, strokeMatrix);
 			if (isStrokeFirst) {
-				ctx.stroke();
+				strokeItem(item, ctx, strokeMatrix);
 				ctx.shadowColor = "rgba(0,0,0,0)";
 			}
 			if (hasFill) {
@@ -16924,8 +17024,44 @@ var paper = (function() {
 				if (ellipse) ctx.restore();
 				ctx.shadowColor = "rgba(0,0,0,0)";
 			}
-			if (hasStroke && !isStrokeFirst) ctx.stroke();
+			if (hasStroke && !isStrokeFirst) strokeItem(item, ctx, strokeMatrix);
 		}
+	}
+	function strokeItem(item, ctx, strokeMatrix) {
+		const { dashArray, dashAlignment } = item._style;
+		const matrix = strokeMatrix ?? null;
+		const paths = dashAlignment === "corners" && dashArray.length ? item._getPathValues?.(matrix) : null;
+		if (paths) {
+			for (const path of paths) {
+				const pattern = getDashPattern(path, dashArray, 0, dashAlignment);
+				ctx.beginPath();
+				drawPathValues(ctx, path);
+				ctx.setLineDash(pattern.dashArray);
+				ctx.lineDashOffset = pattern.dashOffset;
+				ctx.stroke();
+			}
+			ctx.beginPath();
+			item._drawGeometry(ctx, matrix);
+		} else ctx.stroke();
+	}
+	function drawPathValues(ctx, path, matrix) {
+		const coords = getPathSegments(path).flatMap(([[x, y], [inX, inY], [outX, outY]]) => [
+			x + inX,
+			y + inY,
+			x,
+			y,
+			x + outX,
+			y + outY
+		]);
+		matrix?.transform(coords, coords, coords.length / 2);
+		const { length } = coords;
+		ctx.moveTo(coords[2], coords[3]);
+		for (let i = 0, l = path.closed ? length : length - 6; i < l; i += 6) {
+			const j = (i + 6) % length;
+			if (coords[i + 4] === coords[i + 2] && coords[i + 5] === coords[i + 3] && coords[j] === coords[j + 2] && coords[j + 1] === coords[j + 3]) ctx.lineTo(coords[j + 2], coords[j + 3]);
+			else ctx.bezierCurveTo(coords[i + 4], coords[i + 5], coords[j], coords[j + 1], coords[j + 2], coords[j + 3]);
+		}
+		if (path.closed) ctx.closePath();
 	}
 	function setShadow(item, ctx, param, viewMatrix) {
 		const style = item._style;
@@ -18869,7 +19005,7 @@ var paper = (function() {
 		*/
 		isLast() {
 			const path = this._path;
-			return path && this._segment1._index === path._curves.length - 1 || false;
+			return !!path && this._segment1._index === path._countCurves() - 1;
 		}
 		/**
 		* Specifies whether the points and handles of the curve are selected.
@@ -19776,6 +19912,12 @@ var paper = (function() {
 			}
 			return false;
 		}
+		_getPathValues(matrix) {
+			return this._getPaths().map((path) => ({
+				closed: path._closed,
+				segments: getSegmentValues(path, this._children ? matrix?.appended(path._matrix) ?? path._matrix : matrix)
+			}));
+		}
 		static _createGraph(path1, path2) {
 			const { createGraph } = getFeature("boolean");
 			return createGraph(getOperands(path1, path2).map(getRegion));
@@ -19915,7 +20057,8 @@ var paper = (function() {
 		/**
 		* Resolves all crossings of a path item by splitting the path or
 		* compound-path in each self-intersection and tracing the result.
-		* If possible, the existing path / compound-path is modified if the
+		* It traces the area that the path item fills, so open paths come out
+		* closed. If possible, the existing path / compound-path is modified if the
 		* amount of resulting paths allows so, otherwise a new path /
 		* compound-path is created, replacing the current one.
 		*
@@ -20021,6 +20164,8 @@ var paper = (function() {
 		*     the stroke's dashes and gaps
 		* @option [options.dashOffset=this.dashOffset] {Number} the offset of
 		*     the dashes
+		* @option [options.dashAlignment=this.dashAlignment] {String} how the
+		*     dashes sit along the stroke: {@values 'exact', 'corners'}
 		* @option [options.insert=true] {Boolean} whether the resulting item
 		*     should be inserted back into the scene graph, above this path
 		*
@@ -20042,17 +20187,21 @@ var paper = (function() {
 		}
 		/**
 		* Cuts the stroke of the path item into its dashes, as the canvas draws
-		* them with the {@link Style#dashArray} and {@link Style#dashOffset}
-		* of the path item or those of the options, and returns them as a new
-		* group of open paths with the path item's style, without its dash
-		* pattern. The pattern starts over on each path of a compound path,
-		* and the dashes keep the parts of the paths' stroke profiles. As with
+		* them with the {@link Style#dashArray}, {@link Style#dashOffset} and
+		* {@link Style#dashAlignment} of the path item or those of the options, and
+		* returns them as a new group of open paths with the path item's style,
+		* without its dash pattern. The pattern starts over on each path of a
+		* compound path, a dash that runs through the start of a closed path is
+		* one dash, as the canvas joins it there, and the dashes keep the parts
+		* of the paths' stroke profiles. As with
 		* the boolean operations, the path item's matrix is applied first.
 		*
 		* @option [options.dashArray=this.dashArray] {Number[]} the lengths of
 		*     the dashes and the gaps between them
 		* @option [options.dashOffset=this.dashOffset] {Number} the offset
 		*     into the pattern at which the dashes start
+		* @option [options.dashAlignment=this.dashAlignment] {String} how the
+		*     dashes sit along the stroke: {@values 'exact', 'corners'}
 		* @option [options.insert=true] {Boolean} whether the resulting group
 		*     should be inserted back into the scene graph, above this path
 		*     item
@@ -20080,7 +20229,7 @@ var paper = (function() {
 			const isScaling = this.strokeScaling;
 			const path = isScaling ? getLocalCopy(this) : getAppliedCopy(this);
 			const result = placeResult(this, new Group({
-				children: getDashes(path._getPaths(), options?.dashArray ?? this.dashArray, options?.dashOffset ?? this.dashOffset),
+				children: getDashes(path._getPaths(), options?.dashArray ?? this.dashArray, options?.dashOffset ?? this.dashOffset, options?.dashAlignment ?? this.dashAlignment),
 				insert: false
 			}), options);
 			result.dashArray = [];
@@ -20106,9 +20255,9 @@ var paper = (function() {
 		while (parts.length < length) add();
 		for (let i = 0; i < length; i++) parts[i].interpolate(partsFrom[i], partsTo[i], factor);
 	}
-	function getDashes(paths, dashArray, dashOffset) {
+	function getDashes(paths, dashArray, dashOffset, dashAlignment) {
 		return paths.flatMap((path) => {
-			const dashes = getPathDashes(getPathValues(path), dashArray, dashOffset);
+			const dashes = getPathDashes(getPathValues(path), dashArray, dashOffset, dashAlignment);
 			if (!dashes) return path;
 			const profile = path._strokeProfile && takeStrokeProfile(path);
 			return dashes.map(({ path: { segments }, from, to }) => {
@@ -22348,7 +22497,8 @@ var paper = (function() {
 			cap: options.cap ?? style.strokeCap,
 			miterLimit: options.miterLimit ?? style.miterLimit,
 			dashArray: options.dashArray ?? style.dashArray,
-			dashOffset: options.dashOffset ?? style.dashOffset
+			dashOffset: options.dashOffset ?? style.dashOffset,
+			dashAlignment: options.dashAlignment ?? style.dashAlignment
 		};
 	}
 
@@ -23008,12 +23158,30 @@ var paper = (function() {
 
 //#endregion
 //#region src/path/values.ts
-	function getSegmentValues(path) {
-		return path._segments.map(({ _point, _handleIn, _handleOut }) => [
+	function getSegmentValues(path, matrix) {
+		const segments = path._segments.map(({ _point, _handleIn, _handleOut }) => [
 			[_point._x, _point._y],
 			[_handleIn._x, _handleIn._y],
 			[_handleOut._x, _handleOut._y]
 		]);
+		return matrix ? transformSegments(segments, matrix) : segments;
+	}
+	function transformSegments(segments, matrix) {
+		return segments.map(([[x, y], [inX, inY], [outX, outY]]) => {
+			const [px, py, ix, iy, ox, oy] = matrix._transformCoordinates([
+				x,
+				y,
+				x + inX,
+				y + inY,
+				x + outX,
+				y + outY
+			], [], 3);
+			return [
+				[px, py],
+				[ix - px, iy - py],
+				[ox - px, oy - py]
+			];
+		});
 	}
 	function getPathValues(path) {
 		return {
@@ -24087,6 +24255,7 @@ var paper = (function() {
 					insert: false,
 					deep: true
 				});
+				path.applyMatrix = true;
 				path.transform(matrix);
 				paths.push(path);
 			} else if (item instanceof Group) {
@@ -27639,10 +27808,12 @@ var paper = (function() {
 		const style = [];
 		const values = item;
 		const parentValues = parent;
+		const paths = item.dashAlignment === "corners" ? item._getPathValues?.(null) : null;
+		const dashes = paths?.length === 1 ? getDashPattern(paths[0], item.dashArray, 0, "corners") : null;
 		if (item._name != null) attrs.id = item._name;
 		for (const entry of Object.values(svgStyles)) {
 			const { property } = entry;
-			const value = values[property];
+			const value = dashes?.[property] ?? values[property];
 			const isPaintServer = entry.type === "color" && value && (value.gradient || value.pattern);
 			if (parent && !(property in parentStyle)) parentStyle[property] = parentValues[property];
 			if (value !== void 0 && !(options.isInSymbol && (isGroup || item._style._values[property] === void 0)) && (isPaintServer ? !isGroup : entry.exportFilter ? entry.exportFilter(item, value) : options.reduceAttributes === false || !parent || !equals(parentStyle[property], value))) setAttributes(attrs, style, entry, value, values.direction, options);
@@ -27988,8 +28159,7 @@ var paper = (function() {
 		let offset = 0;
 		for (const line of lines) {
 			const lineText = line.textContent ?? "";
-			const trimmed = lineText.trim();
-			const from = lineText.length - lineText.trimStart().length;
+			const { content: lineContent, positions } = getLineContent(lineText);
 			const count = spans.length;
 			if (line !== node) spans.push({
 				node: line,
@@ -27999,11 +28169,11 @@ var paper = (function() {
 			addSpans(line, 0);
 			for (let i = count; i < spans.length; i++) {
 				const span = spans[i];
-				span.start = offset + clamp(span.start - from, 0, trimmed.length);
-				span.end = offset + clamp(span.end - from, 0, trimmed.length);
+				span.start = offset + positions[span.start];
+				span.end = offset + positions[span.end];
 			}
-			contents.push(trimmed);
-			offset += trimmed.length + 1;
+			contents.push(lineContent);
+			offset += lineContent.length + 1;
 		}
 		const content = contents.join("\n");
 		text.content = content;
@@ -28024,6 +28194,28 @@ var paper = (function() {
 			if (lines.includes(span) || !(span.hasAttribute("x") || span.hasAttribute("y"))) applyRotation(span, start, end);
 		}
 		return item;
+	}
+	function getLineContent(text) {
+		let content = "";
+		const positions = [];
+		const take = (end, isKept) => {
+			for (let i = positions.length; i < end; i++) {
+				positions.push(content.length);
+				if (isKept) content += text[i];
+			}
+		};
+		for (const { 0: space, index } of text.matchAll(/\s*\n\s*|^\s+|\s+$/g)) {
+			const end = index + space.length;
+			take(index, true);
+			take(end, false);
+			if (index > 0 && end < text.length) content += " ";
+		}
+		take(text.length, true);
+		positions.push(content.length);
+		return {
+			content,
+			positions
+		};
 	}
 	function applyTransform(item, value, name, node) {
 		if ("transform" in item) {
@@ -29330,14 +29522,14 @@ var paper = (function() {
 	* @param paths the paths to outline, each with its stroke profile as
 	*     `profile`, if it has one
 	* @param options the width of the strokes, their join, cap and miter limit,
-	*     and their dashes as a dash array with its offset, as with
+	*     and their dashes as a dash array with its offset and alignment, as with
 	*     {@link PathItem#outline()}
 	* @return the region of the outline
 	*/
-	function outline(paths, { width = 1, join = "miter", cap = "butt", miterLimit = 10, dashArray = [], dashOffset } = {}) {
+	function outline(paths, { width = 1, join = "miter", cap = "butt", miterLimit = 10, dashArray = [], dashOffset, dashAlignment } = {}) {
 		const strokes = paths.flatMap((path) => {
 			const { closed, profile } = path;
-			const dashes = getPathDashes(path, dashArray, dashOffset);
+			const dashes = getPathDashes(path, dashArray, dashOffset, dashAlignment);
 			if (!profile) return dashes ? dashes.map((dash) => dash.path) : path;
 			const part = {
 				entries: profile,
@@ -29405,7 +29597,7 @@ var paper = (function() {
 	inject(PaperScope.prototype, { HostItem }, { enumerable: true });
 
 //#endregion
-//#region ../../../../../../../Users/lehni/Development/Paper.js/paper.js/node_modules/.pnpm/acorn@8.15.0/node_modules/acorn/dist/acorn.mjs
+//#region node_modules/.pnpm/acorn@8.15.0/node_modules/acorn/dist/acorn.mjs
 	var astralIdentifierCodes = [
 		509,
 		0,
@@ -34808,7 +35000,8 @@ var paper = (function() {
 	* it resolves.
 	*
 	* @option options.url {String} the url of the source, for source-map
-	*     generation
+	*     generation and the loaders below. Compiled code keeps the url it was
+	*     compiled with
 	* @option options.source {String} the source to be used for the source-
 	*     mapping, in case the code that's passed in has already been mingled.
 	* @option options.handlerNames {String[]} the names of further global
@@ -34816,11 +35009,11 @@ var paper = (function() {
 	*     handlers, for hosts that call them themselves
 	* @option options.evaluate {Function} the evaluator for hosts that
 	*     evaluate code their own way: called with the source of a function
-	*     expression and `options.url`, and returning the function, e.g. by
+	*     expression and the url of the code, and returning the function, e.g. by
 	*     evaluating the source as a script of that url
 	* @option options.importModule {Function} the loader for static `import`
-	*     statements, called with the specifier as written, the `options.url`
-	*     of the importing script, and the import attributes as an object,
+	*     statements, called with the specifier as written, the url of the
+	*     importing code, and the import attributes as an object,
 	*     e.g. `{ type: 'paperscript' }` for `import x from 'm' with { type:
 	*     'paperscript' }`, or `undefined` without them, and returning the
 	*     module's exports, e.g. the result of executing it. Modules with ES
@@ -34858,7 +35051,8 @@ var paper = (function() {
 				args.push(values[key]);
 			}
 		}
-		const { importModule, url } = options;
+		const { importModule } = options;
+		const { url } = compiled;
 		function __$import__(specifier, as, attributes) {
 			if (!importModule) throw new Error(`Unable to import '${specifier}': no loader was passed to PaperScript.execute().`);
 			const exports = importModule(specifier, url, attributes);

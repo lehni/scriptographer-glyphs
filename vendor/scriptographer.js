@@ -6998,12 +6998,12 @@ ${value}\r
       }
     });
     Object.assign(Project, {
-      async open(file) {
-        return documents.open(getPath3(file));
+      async open(file, { activate = true } = {}) {
+        return documents.open(getPath3(file), activate);
       },
-      async create(size) {
+      async create(size, { activate = true } = {}) {
         const { width, height } = size ? new Size(size) : {};
-        return documents.create(width, height);
+        return documents.create(width, height, activate);
       }
     });
     Object.defineProperties(Project.prototype, {
