@@ -29,6 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)show;
 // Hides or shows the panel, the window or its section when docked:
 - (void)toggle;
+// Whether the panel shows, the window or its section when docked:
+@property (nonatomic, readonly) BOOL isShown;
 // Moves the views to where they show now: into the sidebar of the document
 // window in front when docked, or else the window.
 - (void)place;

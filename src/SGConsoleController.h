@@ -12,7 +12,6 @@ NS_ASSUME_NONNULL_BEGIN
 // line it ends, and under it everything the scripts printed.
 @interface SGConsoleController : SGPanelController
 
-+ (void)addMenuItem;
 + (instancetype)sharedController;
 
 @end

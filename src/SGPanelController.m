@@ -303,6 +303,10 @@ static const CGFloat handleHeight = 5;
 		[self showWindow:nil];
 }
 
+- (BOOL)isShown {
+	return self.isInWindow ? self.window.visible : !_isHidden;
+}
+
 - (void)toggle {
 	if (!self.isInWindow) {
 		_isHidden = !_isHidden;

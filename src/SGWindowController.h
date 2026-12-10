@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 // menu for what's right-clicked.
 @interface SGWindowController : SGPanelController
 
-+ (void)addMenuItem;
++ (void)addMenu;
 // Runs the `__init__` scripts of the folders, as Glyphs starts:
 + (void)runInitScripts;
 + (instancetype)sharedController;

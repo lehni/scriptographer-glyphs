@@ -99,26 +99,53 @@ static const NSUInteger maxDepth = 8;
 	id _renamedItem;
 }
 
-+ (void)addMenuItem {
-	NSMenu *menu = [NSApp windowsMenu];
-	if (menu) {
-		NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Scriptographer"
-				action:@selector(showScriptographer:) keyEquivalent:@""];
-		item.target = self;
-		[menu addItem:[NSMenuItem separatorItem]];
-		[menu addItem:item];
-		[SGConsoleController addMenuItem];
+// Scriptographer's menu in the Window menu, as in the other hosts and 2.9:
++ (void)addMenu {
+	NSMenu *windows = [NSApp windowsMenu];
+	if (!windows)
+		return;
+	NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Scriptographer"];
+	[menu addItemWithTitle:@"" action:@selector(toggleMainPanel:)
+			keyEquivalent:@""].target = self;
+	[menu addItemWithTitle:@"" action:@selector(toggleConsolePanel:)
+			keyEquivalent:@""].target = self;
+	[menu addItem:[NSMenuItem separatorItem]];
+	[menu addItemWithTitle:@"Stop Running Scripts" action:@selector(stopScripts:)
+			keyEquivalent:@""].target = [self sharedController];
+	[menu addItem:[NSMenuItem separatorItem]];
+	[menu addItemWithTitle:@"About Scriptographer…" action:@selector(showAbout:)
+			keyEquivalent:@""].target = [self sharedController];
+	[windows addItem:[NSMenuItem separatorItem]];
+	[windows addItemWithTitle:@"Scriptographer" action:nil
+			keyEquivalent:@""].submenu = menu;
+	// Made now, to keep what the scripts print from the start:
+	[SGConsoleController sharedController];
+}
+
+// The panels' items say what they do, by whether the panel shows:
++ (BOOL)validateMenuItem:(NSMenuItem *)item {
+	if (item.action == @selector(toggleMainPanel:)) {
+		item.title = [self sharedController].isShown
+				? @"Hide Main Palette" : @"Show Main Palette";
+	} else if (item.action == @selector(toggleConsolePanel:)) {
+		item.title = [SGConsoleController sharedController].isShown
+				? @"Hide Console Palette" : @"Show Console Palette";
 	}
+	return YES;
+}
+
++ (void)toggleMainPanel:(id)sender {
+	[[self sharedController] toggle];
+}
+
++ (void)toggleConsolePanel:(id)sender {
+	[[SGConsoleController sharedController] toggle];
 }
 
 + (void)runInitScripts {
 	SGWindowController *controller = [self sharedController];
 	[[SGRuntime sharedRuntime] runInitScriptsIn:
 			[controller->_folders valueForKey:@"url"]];
-}
-
-+ (void)showScriptographer:(id)sender {
-	[[self sharedController] show];
 }
 
 + (instancetype)sharedController {

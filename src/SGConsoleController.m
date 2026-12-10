@@ -36,20 +36,6 @@ static const NSUInteger maxLines = 1000;
 	NSUInteger _lineCount;
 }
 
-+ (void)addMenuItem {
-	NSMenuItem *item = [[NSMenuItem alloc]
-			initWithTitle:@"Scriptographer Console"
-			action:@selector(showConsole:) keyEquivalent:@""];
-	item.target = self;
-	[[NSApp windowsMenu] addItem:item];
-	// Made now, to keep what the scripts print from the start:
-	[self sharedController];
-}
-
-+ (void)showConsole:(id)sender {
-	[[self sharedController] show];
-}
-
 + (instancetype)sharedController {
 	static SGConsoleController *controller;
 	static dispatch_once_t once;
