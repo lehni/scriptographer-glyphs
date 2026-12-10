@@ -559,17 +559,34 @@ static const NSUInteger maxDepth = 8;
 	[text setCustomSpacing:8 afterView:lines[1]];
 	[text setCustomSpacing:8 afterView:lines[2]];
 
-	NSAlert *alert = [[NSAlert alloc] init];
-	alert.messageText = @"About Scriptographer";
-	alert.icon = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
 	NSStackView *body = [NSStackView stackViewWithViews:@[tile, text]];
 	body.alignment = NSLayoutAttributeTop;
 	body.spacing = 16;
-	body.frame = NSMakeRect(0, 0, body.fittingSize.width,
-			body.fittingSize.height);
-	alert.accessoryView = body;
-	[alert addButtonWithTitle:@"Close"];
-	[alert runModal];
+
+	// A dialog of its own, as Script Folders, which sizes to its content, as
+	// an alert's accessory view doesn't:
+	NSButton *close = [NSButton buttonWithTitle:@"Close" target:NSApp
+			action:@selector(stopModal)];
+	close.keyEquivalent = @"\r";
+	NSStackView *buttons = [[NSStackView alloc] init];
+	[buttons addView:close inGravity:NSStackViewGravityTrailing];
+	NSStackView *content = [NSStackView stackViewWithViews:@[body, buttons]];
+	content.orientation = NSUserInterfaceLayoutOrientationVertical;
+	content.alignment = NSLayoutAttributeLeading;
+	content.spacing = 20;
+	content.edgeInsets = NSEdgeInsetsMake(20, 20, 20, 20);
+	for (NSView *view in @[body, buttons]) {
+		[view.widthAnchor constraintEqualToAnchor:content.widthAnchor
+				constant:-40].active = YES;
+	}
+	NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSZeroRect
+			styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered
+			defer:NO];
+	panel.title = @"About Scriptographer";
+	panel.contentView = content;
+	[panel center];
+	[NSApp runModalForWindow:panel];
+	[panel orderOut:nil];
 }
 
 - (void)openLink:(NSButton *)sender {
