@@ -113,8 +113,7 @@ static const NSUInteger maxDepth = 8;
 	[menu addItemWithTitle:@"Stop Running Scripts" action:@selector(stopScripts:)
 			keyEquivalent:@""].target = [self sharedController];
 	[menu addItem:[NSMenuItem separatorItem]];
-	[menu addItemWithTitle:@"About Scriptographer…" action:@selector(showAbout:)
-			keyEquivalent:@""].target = [self sharedController];
+	[[self sharedController] addSharedItems:menu];
 	[windows addItem:[NSMenuItem separatorItem]];
 	[windows addItemWithTitle:@"Scriptographer" action:nil
 			keyEquivalent:@""].submenu = menu;
@@ -704,15 +703,20 @@ static const NSUInteger maxDepth = 8;
 // The panel's menu, as VectorCraft's, with the tool's options, which it
 // opens from the tool's button instead:
 - (void)addMenuItems:(NSMenu *)menu {
+	[self addSharedItems:menu];
+	[menu addItem:[NSMenuItem separatorItem]];
+	[menu addItemWithTitle:@"Tool Options…" action:@selector(editToolOptions:)
+			keyEquivalent:@""].target = self;
+}
+
+// The items that the panel's menu shares with the Window menu's:
+- (void)addSharedItems:(NSMenu *)menu {
 	[menu addItemWithTitle:@"Manage Script Folders…"
 			action:@selector(manageFolders:) keyEquivalent:@""].target = self;
 	[menu addItemWithTitle:@"Paper.js Reference…"
 			action:@selector(openReference:) keyEquivalent:@""].target = self;
 	[menu addItemWithTitle:@"About Scriptographer…"
 			action:@selector(showAbout:) keyEquivalent:@""].target = self;
-	[menu addItem:[NSMenuItem separatorItem]];
-	[menu addItemWithTitle:@"Tool Options…" action:@selector(editToolOptions:)
-			keyEquivalent:@""].target = self;
 }
 
 #pragma mark - NSMenuDelegate
