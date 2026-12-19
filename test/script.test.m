@@ -375,8 +375,8 @@ int main(void) {
 		[output removeAllObjects];
 		[script stop];
 
-		// The lifecycle: preferences come back, as Paper.js objects; a script
-		// that keeps alive goes on when another runs, others hear `onStop`:
+		// The lifecycle: preferences come back, as Paper.js objects; scripts
+		// run side by side, and one that runs again stops first, hearing it:
 		SGRuntime *runtime = [SGRuntime sharedRuntime];
 		NSString *(^file)(NSString *, NSString *) = ^NSString *(NSString *name,
 				NSString *source) {
@@ -386,7 +386,7 @@ int main(void) {
 			return path;
 		};
 		NSURL *kept = [NSURL fileURLWithPath:file(@"kept.js",
-				@"script.keepAlive = true; setInterval(function() {}, 1000);"
+				@"setInterval(function() {}, 1000);"
 				"function onStop() { print('kept stops') }")];
 		NSURL *other = [NSURL fileURLWithPath:file(@"other.js",
 				@"setInterval(function() {}, 1000);"
@@ -398,14 +398,31 @@ int main(void) {
 		[runtime runScriptAtURL:other];
 		[runtime runScriptAtURL:remember];
 		[runtime runScriptAtURL:remember];
-		CHECK([output isEqualToArray:(@[@"other stops", @"remember.js undefined",
-				@"remember.js { x: 3, y: 4 }"])]);
-		CHECK([runtime isScriptRunningAtURL:kept]);
-		CHECK(![runtime isScriptRunningAtURL:other]);
+		[runtime runScriptAtURL:other];
+		CHECK([output isEqualToArray:(@[@"remember.js undefined",
+				@"remember.js { x: 3, y: 4 }", @"other stops"])]);
+		CHECK([runtime isScriptRunningAtURL:kept]
+				&& [runtime isScriptRunningAtURL:other]);
 		[output removeAllObjects];
 		[runtime stopAllScripts];
-		CHECK([output isEqualToArray:(@[@"kept stops"])]);
+		CHECK(([[NSSet setWithArray:output] isEqualToSet:
+				[NSSet setWithArray:@[@"kept stops", @"other stops"]]]));
 		[output removeAllObjects];
+		// Scripts with tools are listed in the order they made them, for their
+		// buttons, until they stop, which removes their tools:
+		NSURL *pen = [NSURL fileURLWithPath:file(@"pen.js",
+				@"function onMouseDown() {}")];
+		NSURL *brush = [NSURL fileURLWithPath:file(@"brush.js",
+				@"function onMouseDown() {}")];
+		[runtime runScriptAtURL:pen];
+		[runtime runScriptAtURL:brush];
+		CHECK(([[runtime.toolScripts valueForKey:@"url"]
+				isEqualToArray:@[pen, brush]]));
+		[runtime stopScriptAtURL:pen];
+		CHECK(([[runtime.toolScripts valueForKey:@"url"]
+				isEqualToArray:@[brush]]));
+		[runtime stopAllScripts];
+		CHECK(runtime.toolScripts.count == 0);
 		// Script folders are renamed in the list, not on disk:
 		SGFolder *mine = [SGScriptFolders load][1];
 		[SGScriptFolders setName:@"Mine" ofFolderAtURL:mine.url];
@@ -458,15 +475,19 @@ int main(void) {
 		[runtime runScriptAtURL:[NSURL fileURLWithPath:file(@"web.js", web)]];
 		NSString *imported = [NSString stringWithFormat:
 				@"import http://localhost:%d/web.js", webPort];
-		CHECK(([output isEqualToArray:@[imported, @"w", imported, @"w"]]));
+		runLoop(0.1);
+		CHECK(([output isEqualToArray:@[imported, @"w", imported, @"w",
+				@"web stopped"]]));
 		[output removeAllObjects];
 
-		// A script that runs on says when it stops on its own, one that's
-		// done at once doesn't:
+		// A script that runs on says when it stops on its own, after it heard
+		// it, one that's done at once doesn't:
 		[runtime runScriptAtURL:[NSURL fileURLWithPath:file(@"brief.js",
-				@"setTimeout(function() { print('done') }, 10)")]];
+				@"setTimeout(function() { print('done') }, 10);"
+				"function onStop() { print('brief stops') }")]];
 		runLoop(0.1);
-		CHECK([output isEqualToArray:(@[@"done", @"brief stopped"])]);
+		CHECK([output isEqualToArray:(@[@"done", @"brief stops",
+				@"brief stopped"])]);
 		[output removeAllObjects];
 
 		// A script that hangs is asked about once it worked too long, and

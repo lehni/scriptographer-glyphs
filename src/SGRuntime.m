@@ -11,7 +11,8 @@
 
 @implementation SGRuntime {
 	NSMutableDictionary<NSString *, SGScript *> *_scripts;
-	SGScript *_console;
+	// The running scripts with tools, in the order they made them:
+	NSMutableArray<SGScript *> *_toolScripts;
 	// The script that runs its code for the first time:
 	SGScript *_startingScript;
 	// Keys for the layers and paths that scripts see, both ways:
@@ -40,6 +41,7 @@
 	self = [super init];
 	if (self) {
 		_scripts = [NSMutableDictionary dictionary];
+		_toolScripts = [NSMutableArray array];
 		_editedLayers = [NSMutableSet set];
 		_interactiveLayers = [NSMutableSet set];
 		_keysByObject = [NSMapTable weakToStrongObjectsMapTable];
@@ -447,10 +449,6 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 
 - (BOOL)runScriptAtURL:(NSURL *)url {
 	[self stopScript:_scripts[url.path] notify:YES];
-	for (SGScript *other in _scripts.allValues) {
-		if (other != _toolScript && ![other keepsAlive])
-			[self stopScript:other notify:YES];
-	}
 	return [self startScriptAtURL:url];
 }
 
@@ -485,19 +483,19 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 	[self stopScript:script notify:NO];
 }
 
-// With `notify`, a script that's stopped hears it first, `onStop`:
+// With `notify`, the script stops in its scope first, hearing it, `onStop`;
+// one that hung only loses its realm:
 - (void)stopScript:(SGScript *)script notify:(BOOL)notify {
 	if (!script)
 		return;
 	if (notify)
-		[script callHandler:@"onStop"];
+		[script stopScope];
 	[script stop];
 	if (script == _console)
 		_console = nil;
 	else if (script.url)
 		[_scripts removeObjectForKey:script.url.path];
-	if (script == _toolScript)
-		_toolScript = nil;
+	[_toolScripts removeObject:script];
 	if (_stateHandler)
 		_stateHandler();
 }
@@ -539,15 +537,23 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 	return _scripts[url.path] != nil;
 }
 
+- (SGScript *)scriptAtURL:(NSURL *)url {
+	return _scripts[url.path];
+}
+
+- (NSArray<SGScript *> *)toolScripts {
+	return [_toolScripts copy];
+}
+
 - (void)evaluate:(NSString *)code {
 	if (!_console)
 		_console = [[SGScript alloc] initWithURL:nil];
 	[_console execute:code];
 }
 
-// Scripts that stopped running go, those that ran on with a line in the
-// console, as in VectorCraft; the last one to define a tool gets the Script
-// tool's events. Only what the browser shows changing tells it.
+// Scripts that have no work left stop, hearing it, the console stays, as in
+// VectorCraft; the scripts with tools are kept in order, for their buttons.
+// Only what the browser and the toolbar show changing tells them.
 - (void)scriptDidWork:(SGScript *)script {
 	// Within the undo step of a tool's drag, which Glyphs keeps open until the
 	// mouse goes up:
@@ -557,11 +563,17 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 		[self applyEffectsOfLayers:layers interactive:NO];
 	}
 	if (script != _console && ![script isRunning]) {
-		if (script != _startingScript && _scripts[script.url.path] == script)
+		BOOL isTold = script != _startingScript
+				&& _scripts[script.url.path] == script;
+		[self stopScript:script notify:YES];
+		if (isTold)
 			[self print:[NSString stringWithFormat:@"%@ stopped", script.name]];
-		[self stopScript:script];
-	} else if ([script hasTool] && script != _toolScript) {
-		_toolScript = script;
+	} else if (script != _console
+			&& [script hasTool] != [_toolScripts containsObject:script]) {
+		if ([script hasTool])
+			[_toolScripts addObject:script];
+		else
+			[_toolScripts removeObject:script];
 		if (_stateHandler)
 			_stateHandler();
 	}
@@ -599,17 +611,6 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 			[[NSDocumentController sharedDocumentController] currentDocument];
 	if ([document isKindOfClass:[GSDocument class]])
 		[document.windowController.activeEditViewController redraw];
-}
-
-#pragma mark - Events
-
-- (void)handleMouse:(NSString *)type at:(NSPoint)point
-		modifiers:(NSEventModifierFlags)modifiers {
-	[_toolScript handleMouse:type at:point modifiers:modifiers];
-}
-
-- (BOOL)handleKey:(NSString *)type event:(NSEvent *)event {
-	return [_toolScript handleKey:type event:event];
 }
 
 @end

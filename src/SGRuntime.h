@@ -32,11 +32,12 @@ NS_ASSUME_NONNULL_BEGIN
 // Whether to stop a script that doesn't respond; without one, the user is
 // asked, Wait or Stop:
 @property (nonatomic, copy, nullable) BOOL (^stopHandler)(SGScript *script);
-// The script that last defined a tool, which the Script tool hands its events:
-@property (nonatomic, readonly, nullable) SGScript *toolScript;
+// The running scripts with tools, in the order they made them, each with a
+// button of its own, and the console, whose tool the Script tool has:
+@property (nonatomic, readonly) NSArray<SGScript *> *toolScripts;
+@property (nonatomic, readonly, nullable) SGScript *console;
 
-// Runs the script, stopping the others unless they keep running
-// (`script.keepAlive`) or are the tool's, as VectorCraft does:
+// Runs the script beside the others, stopping it first when it runs already:
 - (BOOL)runScriptAtURL:(NSURL *)url;
 // Runs the `__init__` scripts in the folders, as Glyphs starts, then calls
 // their `onStartup`:
@@ -47,6 +48,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)stopScript:(SGScript *)script;
 // Stops the script at `url`, which hears it first, `onStop`:
 - (void)stopScriptAtURL:(NSURL *)url;
+- (nullable SGScript *)scriptAtURL:(NSURL *)url;
 // Stops every script and the console, as VectorCraft's Stop does:
 - (void)stopAllScripts;
 // Calls the handler of every script that has it, `onEditOptions`…:
@@ -56,11 +58,6 @@ NS_ASSUME_NONNULL_BEGIN
 // kept until the scripts stop:
 - (void)evaluate:(NSString *)code;
 - (void)print:(NSString *)line;
-
-- (void)handleMouse:(NSString *)type at:(NSPoint)point
-		modifiers:(NSEventModifierFlags)modifiers;
-// Returns whether the tool's script handles the key:
-- (BOOL)handleKey:(NSString *)type event:(NSEvent *)event;
 
 // For SGScript: the active layer with its paths, or any layer's, writing the
 // scripts' changes back, and each unit of work's end.

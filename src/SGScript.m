@@ -57,6 +57,9 @@ static NSMapTable<NSValue *, SGScript *> *scriptsByContext;
 	// js/glyphs.js's API:
 	JSValue *_natives;
 	JSValue *_scriptographer;
+	// The scope the script runs in, which the bundle's functions take;
+	// workers have none:
+	JSValue *_scope;
 	NSMutableDictionary<NSNumber *, NSTimer *> *_timers;
 	NSUInteger _nextTimer;
 	CFTimeInterval _start;
@@ -289,16 +292,20 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 	if (_url)
 		[self setLocation:_url];
 	// A worker's global object gets what a worker's has, and gives what
-	// receives its parent's messages or the ports that connect; a script's
-	// gets `script`, with its preferences:
+	// receives its parent's messages or the ports that connect; a script
+	// gets its scope, and with a file `script`, with its preferences:
 	if (_link) {
 		_workerReceive = [_natives invokeMethod:@"setupWorker"
 				withArguments:@[_link.name, @(_link.isShared)]];
-	} else if (_url) {
+		return;
+	}
+	_scope = [_scriptographer invokeMethod:@"setup"
+			withArguments:@[_natives[@"watchEffects"]]];
+	if (_url) {
 		_preferences = [NSString stringWithContentsOfURL:[self preferencesURL]
 				encoding:NSUTF8StringEncoding error:nil];
 		[_natives invokeMethod:@"setScript" withArguments:@[
-			_url.path, _url.URLByDeletingLastPathComponent.path,
+			_scope, _url.path, _url.URLByDeletingLastPathComponent.path,
 			_preferences ?: [NSNull null]
 		]];
 	}
@@ -938,7 +945,7 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 - (void)execute:(NSString *)source {
 	[_scriptographer invokeMethod:@"execute"
 			withArguments:@[source, _url.absoluteString ?: _name,
-				_natives[@"executeScript"], _natives[@"watchEffects"]]];
+				_natives[@"executeScript"]]];
 	[self didWork];
 }
 
@@ -991,7 +998,7 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 
 - (void)keepPreferences {
 	JSValue *value = [_natives invokeMethod:@"getPreferences"
-			withArguments:@[]];
+			withArguments:@[_scope]];
 	NSString *preferences = value.isString ? value.toString : nil;
 	if (_url && preferences && ![preferences isEqualToString:_preferences]) {
 		_preferences = preferences;
@@ -1004,13 +1011,11 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 	}
 }
 
-- (BOOL)keepsAlive {
-	return [_natives invokeMethod:@"keepsAlive" withArguments:@[]].toBool;
-}
-
 - (BOOL)callHandler:(NSString *)name {
+	if (!_scope)
+		return NO;
 	BOOL hasHandler = [_scriptographer invokeMethod:@"call" withArguments:@[
-		_natives[@"callHandler"], @[name]
+		_natives[@"callHandler"], @[_scope, name]
 	]].toBool;
 	if (hasHandler)
 		[self didWork];
@@ -1019,9 +1024,7 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 
 - (BOOL)isRunning {
 	return _context && (_timers.count || _effectTypes.count || [self isBusy]
-			|| [_scriptographer invokeMethod:@"isRunning" withArguments:@[]]
-				.toBool
-			|| [_natives invokeMethod:@"hasPalettes" withArguments:@[]]
+			|| [_natives invokeMethod:@"keepsRunning" withArguments:@[_scope]]
 				.toBool);
 }
 
@@ -1069,7 +1072,7 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 	if (!_context || _link)
 		return;
 	NSArray *palettes = [[_natives invokeMethod:@"takePalettes"
-			withArguments:@[]] toArray];
+			withArguments:@[_scope]] toArray];
 	if (palettes.count) {
 		__weak SGScript *weakSelf = self;
 		[SGPalette showPalettes:palettes ofScript:[self paletteKey]
@@ -1096,9 +1099,19 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 		return;
 	[_scriptographer invokeMethod:@"call" withArguments:@[
 		_natives[@"handlePaletteEvent"],
-		@[paletteId, type, name ?: [NSNull null], value ?: [NSNull null]]
+		@[_scope, paletteId, type, name ?: [NSNull null],
+			value ?: [NSNull null]]
 	]];
 	[self didWork];
+}
+
+- (void)stopScope {
+	if (!_scope)
+		return;
+	[_scriptographer invokeMethod:@"call" withArguments:@[
+		_natives[@"stopScript"], @[_scope]
+	]];
+	[self keepPreferences];
 }
 
 - (void)stop {
@@ -1111,6 +1124,7 @@ static bool shouldTerminate(JSContextRef context, void *info) {
 	[_scriptographer invokeMethod:@"stop" withArguments:@[]];
 	_scriptographer = nil;
 	_natives = nil;
+	_scope = nil;
 	_context = nil;
 }
 

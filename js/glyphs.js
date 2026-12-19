@@ -38,7 +38,7 @@ var Scriptographer = new function() {
         QCURVE = 36,
         OFFCURVE = 65,
         SMOOTH = 100,
-        // The script's scope, made when it first runs code:
+        // The script's scope, see `setup()`; workers have none:
         scope = null,
         // The overlay's canvas context, drawing into the edit view:
         overlay = null,
@@ -665,15 +665,19 @@ var Scriptographer = new function() {
     }
 
     return {
+        // Makes the scope that the script, or the console, runs in, which the
+        // runtime passes to the bundle's functions, with `watchEffects()`,
+        // which tells it the effects that the script defines:
+        setup: function(watchEffects) {
+            scope = new paper.PaperScope();
+            scope._glyphsProjects = {};
+            watchEffects(scope.Effect);
+            return scope;
+        },
+
         // Runs the script's code, or a line of the console, in its scope,
-        // with the bundle's `executeScript()`, and `watchEffects()`, which
-        // tells the runtime the effects that it defines:
-        execute: function(source, url, executeScript, watchEffects) {
-            if (!scope) {
-                scope = new paper.PaperScope();
-                scope._glyphsProjects = {};
-                watchEffects(scope.Effect);
-            }
+        // with the bundle's `executeScript()`:
+        execute: function(source, url, executeScript) {
             invoke(function() {
                 // Without a layer, scripts still get a project:
                 if (!scope.project) {
@@ -693,13 +697,6 @@ var Scriptographer = new function() {
             return invoke(function() {
                 return func.apply(null, args);
             });
-        },
-
-        // Whether the script keeps running for its tool or its animation; the
-        // runtime adds its timers and palettes:
-        isRunning: function() {
-            return !!(scope && (scope.tool
-                    || scope.view && scope.view.responds('frame')));
         },
 
         // Whether the script draws over the layer, with the draw handlers of
@@ -730,7 +727,7 @@ var Scriptographer = new function() {
         },
 
         hasTool: function() {
-            return !!(scope && scope.tool);
+            return !!(scope && scope.tools.length);
         },
 
         // Draws the effects of the active layer's paths that the script

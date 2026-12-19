@@ -83,11 +83,16 @@ function createGlyphs(paths) {
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context, { filename: file })
   }
   const Scriptographer = context.Scriptographer
-  // Runs scripts with the bundle's executeScript(), as the plugin does:
+  // Runs scripts in their scope with the bundle's executeScript(), as the
+  // plugin does, and tells whether they keep running:
+  const scope = Scriptographer.setup(scriptographer.watchEffects)
   const execute = (source, file) =>
-    Scriptographer.execute(source, file, scriptographer.executeScript,
-        scriptographer.watchEffects)
-  return { layer, output, failures, natives: scriptographer, Scriptographer, execute }
+    Scriptographer.execute(source, file, scriptographer.executeScript)
+  const keepsRunning = () => scriptographer.keepsRunning(scope)
+  return {
+    layer, output, failures, natives: scriptographer, Scriptographer, scope,
+    execute, keepsRunning
+  }
 }
 
 // Values from the VM's realm, as plain values of this one:
@@ -123,7 +128,7 @@ test('quadratic curves are raised to cubic curves, with implied points', () => {
 })
 
 test('a tool script draws a new path into the layer', () => {
-  const { layer, output, Scriptographer, execute } = createGlyphs([])
+  const { layer, output, Scriptographer, execute, keepsRunning } = createGlyphs([])
   execute(`
     var path
     function onMouseDown(event) {
@@ -134,7 +139,7 @@ test('a tool script draws a new path into the layer', () => {
       path.add(event.point)
     }
   `, 'draw.js')
-  assert.ok(Scriptographer.isRunning())
+  assert.ok(keepsRunning())
   Scriptographer.mouse('mousedown', 0, 0, {})
   Scriptographer.mouse('mousemove', 100, 0, {})
   Scriptographer.mouse('mousemove', 100, 100, {})
@@ -247,7 +252,7 @@ test('y points down in scripts, as in VectorCraft', () => {
 })
 
 test('palettes change the layer through their handlers', () => {
-  const { layer, output, natives, Scriptographer, execute } = createGlyphs([])
+  const { layer, output, natives, Scriptographer, scope, execute } = createGlyphs([])
   execute(`
     new Palette('Lines', {
       length: {
@@ -259,19 +264,19 @@ test('palettes change the layer through their handlers', () => {
     })
   `, 'palette.js')
   assert.deepStrictEqual(output, [])
-  assert.ok(natives.hasPalettes())
-  assert.deepStrictEqual(plain(natives.takePalettes()), [{
+  assert.ok(natives.hasPalettes(scope))
+  assert.deepStrictEqual(plain(natives.takePalettes(scope)), [{
     id: 1,
     title: 'Lines',
     components: [{ name: 'length', type: 'number', label: 'Length', value: 10 }]
   }])
-  Scriptographer.call(natives.handlePaletteEvent, [1, 'change', 'length', 20])
+  Scriptographer.call(natives.handlePaletteEvent, [scope, 1, 'change', 'length', 20])
   assert.deepStrictEqual(output, [])
   assert.deepStrictEqual(plain(layer.paths[0].nodes), [0, 0, LINE, 0, 20, 0, LINE, 0])
   // The panel shows the value already, so the palette doesn't change:
-  assert.deepStrictEqual(plain(natives.takePalettes()), [])
-  Scriptographer.call(natives.handlePaletteEvent, [1, 'close'])
-  assert.ok(!natives.hasPalettes())
+  assert.deepStrictEqual(plain(natives.takePalettes(scope)), [])
+  Scriptographer.call(natives.handlePaletteEvent, [scope, 1, 'close'])
+  assert.ok(!natives.hasPalettes(scope))
 })
 
 test('scripts see the nodes selected in Glyphs, and select their own', () => {

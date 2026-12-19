@@ -8,6 +8,7 @@
 #import "SGRuntime.h"
 #import "SGScript.h"
 #import "SGScriptFolders.h"
+#import "SGScriptTool.h"
 #import <GlyphsCore/GlyphsCore.h>
 #import <GlyphsApp/GlyphsApp.h>
 
@@ -57,11 +58,9 @@ static const NSUInteger maxDepth = 8;
 @end
 
 // A row of the tree: running scripts have their name in the accent colour,
-// the tool the Script tool stands for its pencil, but not when selected, on
-// the accent colour.
+// but not when selected, on the accent colour.
 @interface SGScriptCellView : NSTableCellView
 @property (nonatomic) BOOL isRunning;
-@property (nonatomic) BOOL isActiveTool;
 - (void)updateColors;
 @end
 
@@ -75,7 +74,6 @@ static const NSUInteger maxDepth = 8;
 - (void)updateColors {
 	BOOL isSelected = self.backgroundStyle == NSBackgroundStyleEmphasized;
 	NSColor *accent = isSelected ? nil : NSColor.controlAccentColor;
-	self.imageView.contentTintColor = self.isActiveTool ? accent : nil;
 	self.textField.textColor = self.isRunning && accent ? accent
 			: NSColor.labelColor;
 }
@@ -168,6 +166,7 @@ static const NSUInteger maxDepth = 8;
 		__weak SGWindowController *weakSelf = self;
 		runtime.stateHandler = ^{
 			[weakSelf reloadData];
+			[SGScriptTool updateButtons];
 		};
 		// The folders are listed again when Glyphs comes to the front:
 		[NSNotificationCenter.defaultCenter addObserver:self
@@ -349,17 +348,8 @@ static const NSUInteger maxDepth = 8;
 
 - (void)runScript:(id)sender {
 	NSURL *url = [self selectedScript];
-	SGRuntime *runtime = [SGRuntime sharedRuntime];
-	if (url && [runtime runScriptAtURL:url]
-			&& [url isEqual:runtime.toolScript.url]) {
-		// Tool scripts select the Script tool:
-		GSDocument *document = (GSDocument *)
-				[[NSDocumentController sharedDocumentController] currentDocument];
-		if ([document isKindOfClass:[GSDocument class]]) {
-			[document.windowController
-					setToolForClass:NSClassFromString(@"SGScriptTool")];
-		}
-	}
+	if (url)
+		[[SGRuntime sharedRuntime] runScriptAtURL:url];
 }
 
 // Stops every script and the console, as VectorCraft's Stop does:
@@ -606,16 +596,16 @@ static const NSUInteger maxDepth = 8;
 			? [header substringWithRange:range] : @"";
 }
 
-// The tool script's options, its `onEditOptions`, as a double-click on its
-// tool button opens them in VectorCraft:
+// The selected tool's options, its script's `onEditOptions`, as a
+// double-click on its tool button opens them in VectorCraft:
 - (void)editToolOptions:(id)sender {
-	[[SGRuntime sharedRuntime].toolScript callHandler:@"onEditOptions"];
+	[[SGScriptTool activeScript] callHandler:@"onEditOptions"];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
 	SEL action = item.action;
 	if (action == @selector(editToolOptions:))
-		return [SGRuntime sharedRuntime].toolScript != nil;
+		return [SGScriptTool activeScript] != nil;
 	// Nothing changes in the Examples:
 	if (action == @selector(newScript:) || action == @selector(newFolder:)
 			|| action == @selector(renameItem:)
@@ -808,7 +798,7 @@ static const NSUInteger maxDepth = 8;
 	}
 	SGRuntime *runtime = [SGRuntime sharedRuntime];
 	NSString *symbol;
-	cell.isRunning = cell.isActiveTool = NO;
+	cell.isRunning = NO;
 	if ([item isKindOfClass:[SGFolder class]]) {
 		cell.textField.stringValue = [item name];
 		symbol = [item isSealed] ? @"lock" : @"folder";
@@ -820,9 +810,8 @@ static const NSUInteger maxDepth = 8;
 		NSURL *url = item;
 		cell.textField.stringValue = url.lastPathComponent;
 		// Tool scripts have a pencil:
-		cell.isActiveTool = [url isEqual:runtime.toolScript.url];
 		cell.isRunning = [runtime isScriptRunningAtURL:url];
-		symbol = cell.isActiveTool || [self isTool:url] ? @"pencil" : @"doc";
+		symbol = [self isTool:url] ? @"pencil" : @"doc";
 	}
 	cell.imageView.image = [NSImage imageWithSystemSymbolName:symbol
 			accessibilityDescription:nil];

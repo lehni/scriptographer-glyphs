@@ -39,13 +39,10 @@ NS_ASSUME_NONNULL_BEGIN
 // in VectorCraft.
 - (void)setLocation:(NSURL *)url;
 
-// Whether it keeps running: with a tool, animation, timers or palettes.
+// Whether it keeps running: with a tool, animation, timers, palettes or what
+// its realm has open.
 - (BOOL)isRunning;
 - (BOOL)hasTool;
-
-// Whether the script set `script.keepAlive`, to keep running when another
-// script runs:
-- (BOOL)keepsAlive;
 
 // Calls the handler the script exported, `onStop`, `onStartup`…: whether it
 // has it.
@@ -55,7 +52,10 @@ NS_ASSUME_NONNULL_BEGIN
 // coordinates, `scale` the view's points per unit:
 - (void)drawOverlayInContext:(CGContextRef)context scale:(double)scale;
 
-// Stops it, closing its palettes, and lets go of its realm:
+// Stops the script in its scope, `stopScript()`, which calls its `onStop`
+// and removes its tools, palettes, timers and animation:
+- (void)stopScope;
+// Stops what its realm runs, closing its palettes, and lets go of the realm:
 - (void)stop;
 
 - (void)handleMouse:(NSString *)type at:(NSPoint)point

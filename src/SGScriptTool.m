@@ -4,17 +4,18 @@
 //
 
 #import <Cocoa/Cocoa.h>
+#import <objc/runtime.h>
 #import <GlyphsCore/GlyphsCore.h>
 #import <GlyphsApp/GlyphsApp.h>
+#import <GlyphsApp/GSToolSelect.h>
+#import "SGScriptTool.h"
 #import "SGRuntime.h"
 #import "SGScript.h"
 #import "SGWindowController.h"
 
-// The tool in Glyphs' toolbar that hands its mouse and key events to the
-// script that last defined tool handlers. Loading it also adds Scriptographer
-// to the Window menu.
-@interface SGScriptTool : GlyphsPathPlugin
-@end
+// The classes of the scripts' buttons by their scripts' paths, kept once
+// made, so a script that runs again gets its button back in its place:
+static NSMutableDictionary<NSString *, Class> *buttonClasses;
 
 @implementation SGScriptTool {
 	NSImage *_icon;
@@ -68,9 +69,114 @@
 	return 60;
 }
 
+// The file of the button's script, nil for the console's:
+- (NSURL *)scriptURL {
+	return nil;
+}
+
+- (SGScript *)toolScript {
+	SGRuntime *runtime = [SGRuntime sharedRuntime];
+	NSURL *url = [self scriptURL];
+	return url ? [runtime scriptAtURL:url] : runtime.console;
+}
+
 - (NSString *)title {
-	NSString *name = [SGRuntime sharedRuntime].toolScript.name;
-	return name ? [NSString stringWithFormat:@"Script: %@", name] : @"Script";
+	NSURL *url = [self scriptURL];
+	return url ? url.lastPathComponent.stringByDeletingPathExtension
+			: @"Console";
+}
+
+#pragma mark - Buttons
+
+// A button's class, a subclass for the script at `url`, each in a group of
+// its own, so it shows beside the others, in the order they were made:
++ (Class)buttonClassOfURL:(NSURL *)url {
+	if (!buttonClasses)
+		buttonClasses = [NSMutableDictionary dictionary];
+	Class buttonClass = buttonClasses[url.path];
+	if (!buttonClass) {
+		NSUInteger index = buttonClasses.count + 1;
+		NSString *name = [NSString stringWithFormat:@"SGScriptTool%lu",
+				(unsigned long)index];
+		buttonClass = objc_allocateClassPair(self, name.UTF8String, 0);
+		class_addMethod(buttonClass, @selector(scriptURL),
+				imp_implementationWithBlock(^NSURL *(id tool) {
+					return url;
+				}), "@@:");
+		class_addMethod(buttonClass, @selector(groupID),
+				imp_implementationWithBlock(^NSUInteger(id tool) {
+					return 60 + index;
+				}), "Q@:");
+		objc_registerClassPair(buttonClass);
+		buttonClasses[url.path] = buttonClass;
+	}
+	return buttonClass;
+}
+
++ (NSArray<GSWindowController *> *)windowControllers {
+	NSMutableArray *controllers = [NSMutableArray array];
+	for (NSDocument *document in
+			NSDocumentController.sharedDocumentController.documents) {
+		for (NSWindowController *controller in document.windowControllers) {
+			if ([controller isKindOfClass:[GSWindowController class]])
+				[controllers addObject:controller];
+		}
+	}
+	return controllers;
+}
+
++ (GSWindowController *)currentWindowController {
+	GSDocument *document = (GSDocument *)
+			[[NSDocumentController sharedDocumentController] currentDocument];
+	return [document isKindOfClass:[GSDocument class]]
+			? document.windowController : nil;
+}
+
+// Through Glyphs' list of tool classes, which windows opened later use too,
+// and its reload of each window's tools, which rebuilds the toolbar from them:
++ (void)updateButtons {
+	NSMutableArray<Class> *classes = GSPluginHandler.sharedHandler.toolClasses;
+	NSMutableArray<Class> *shown = [NSMutableArray array];
+	for (SGScript *script in [SGRuntime sharedRuntime].toolScripts)
+		[shown addObject:[self buttonClassOfURL:script.url]];
+	NSMutableArray<Class> *added = [NSMutableArray array];
+	for (Class buttonClass in shown) {
+		if (![classes containsObject:buttonClass])
+			[added addObject:buttonClass];
+	}
+	NSMutableArray<Class> *removed = [NSMutableArray array];
+	for (Class buttonClass in buttonClasses.allValues) {
+		if ([classes containsObject:buttonClass]
+				&& ![shown containsObject:buttonClass])
+			[removed addObject:buttonClass];
+	}
+	if (!added.count && !removed.count)
+		return;
+	[classes addObjectsFromArray:added];
+	[classes removeObjectsInArray:removed];
+	for (GSWindowController *controller in [self windowControllers]) {
+		if (removed.count) {
+			// A removed button that's selected hands over to Glyphs' select
+			// tool first:
+			if ([removed containsObject:[controller.selectedTool class]])
+				[controller setToolForClass:[GSToolSelect class]];
+			NSMutableArray *tools = [controller.toolInstances mutableCopy];
+			[tools filterUsingPredicate:[NSPredicate predicateWithBlock:
+					^BOOL(id tool, NSDictionary *bindings) {
+				return ![removed containsObject:[tool class]];
+			}]];
+			controller.toolInstances = (NSArray<GlyphsTool> *)tools;
+		}
+		[controller reloadToolPlugins:added];
+	}
+	// As the Script tool was when its script ran:
+	if (added.count)
+		[[self currentWindowController] setToolForClass:added.lastObject];
+}
+
++ (SGScript *)activeScript {
+	id tool = [self currentWindowController].selectedTool;
+	return [tool isKindOfClass:self] ? [tool toolScript] : nil;
 }
 
 - (NSImage *)toolBarIcon {
@@ -180,14 +286,14 @@
 - (void)handleMouse:(NSString *)type event:(NSEvent *)event {
 	SGRuntime *runtime = [SGRuntime sharedRuntime];
 	runtime.toolLayer = _dragLayer ?: [self activeLayer];
-	[runtime handleMouse:type at:[self locationOfEvent:event]
+	[[self toolScript] handleMouse:type at:[self locationOfEvent:event]
 			modifiers:event.modifierFlags];
 	runtime.toolLayer = nil;
 }
 
-// Without a tool script, the tool selects and moves as Glyphs' own do:
+// Without a tool, the console's tool selects and moves as Glyphs' own do:
 - (BOOL)hasScript {
-	return [SGRuntime sharedRuntime].toolScript != nil;
+	return [[self toolScript] hasTool];
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -247,12 +353,12 @@
 }
 
 - (void)keyDown:(NSEvent *)event {
-	if (![[SGRuntime sharedRuntime] handleKey:@"keydown" event:event])
+	if (![[self toolScript] handleKey:@"keydown" event:event])
 		[super keyDown:event];
 }
 
 - (void)keyUp:(NSEvent *)event {
-	if (![[SGRuntime sharedRuntime] handleKey:@"keyup" event:event])
+	if (![[self toolScript] handleKey:@"keyup" event:event])
 		[super keyUp:event];
 }
 

@@ -109,12 +109,18 @@
   function formatError(err) {
     const text = String(err);
     const stack = err?.stack;
-    if (typeof stack !== "string") return text;
-    const frames = (stack.startsWith(text) ? stack.slice(text.length) : stack).split("\n").filter((line) => {
-      const file = getFile(line);
-      return !!file && getFolder(file) !== runtimeFolder;
-    });
-    return [text, ...frames].join("\n");
+    const isParseError = err instanceof SyntaxError && "loc" in err;
+    if (typeof stack === "string" && !isParseError) {
+      const lines = (stack.startsWith(text) ? stack.slice(text.length) : stack).split("\n");
+      const frames = lines.flatMap((frame) => {
+        const file = getFile(frame);
+        const url = file && natives.getScriptURL?.(file);
+        return !file || getFolder(file) === runtimeFolder ? [] : [url ? frame.replace(file, url) : frame];
+      });
+      return [text, ...frames].join("\n");
+    } else {
+      return text;
+    }
   }
   __name(formatError, "formatError");
   function getFile(frame) {
@@ -524,8 +530,8 @@
     PromiseRejectionEvent,
     KeyboardEvent
   );
-  function defineEventHandlers(target, ...types2) {
-    for (const type of types2) {
+  function defineEventHandlers(target, ...types3) {
+    for (const type of types3) {
       inject(
         target,
         {
@@ -533,21 +539,21 @@
             return handlersByTarget.get(this)?.[type]?.handler ?? null;
           },
           set [`on${type}`](handler2) {
-            let handlers2 = handlersByTarget.get(this);
-            if (!handlers2) {
-              handlers2 = {};
-              handlersByTarget.set(this, handlers2);
+            let handlers = handlersByTarget.get(this);
+            if (!handlers) {
+              handlers = {};
+              handlersByTarget.set(this, handlers);
             }
-            const entry = handlers2[type];
+            const entry = handlers[type];
             if (typeof handler2 !== "function") {
               if (entry) {
                 this.removeEventListener(type, entry.listener);
-                delete handlers2[type];
+                delete handlers[type];
               }
             } else if (entry) {
               entry.handler = handler2;
             } else {
-              const entry2 = handlers2[type] = { handler: handler2 };
+              const entry2 = handlers[type] = { handler: handler2 };
               entry2.listener = function(event) {
                 if (entry2.handler.call(this, event) === false) {
                   event.preventDefault();
@@ -3306,25 +3312,25 @@
     do {
       const match = /^([a-z0-9]+)\(/i.exec(rest);
       const name = match?.[1].toLowerCase();
-      const types2 = functions[name];
-      if (!types2) throw syntaxError(text);
+      const types3 = functions[name];
+      if (!types3) throw syntaxError(text);
       const end = getClosing(rest, match[0].length, text);
       const args = split(rest.slice(match[0].length, end)).map(
         (arg) => parseValue(arg, text)
       );
-      list.push({ name, args: getArguments(args, types2, text) });
+      list.push({ name, args: getArguments(args, types3, text) });
       rest = rest.slice(end + 1).trimStart();
     } while (rest);
     return list;
   }
   __name(parseTransformList, "parseTransformList");
-  function getArguments(args, types2, text) {
-    const needed = types2.filter((type) => !type.endsWith("?")).length;
-    if (args.length < needed || args.length > types2.length) {
+  function getArguments(args, types3, text) {
+    const needed = types3.filter((type) => !type.endsWith("?")).length;
+    if (args.length < needed || args.length > types3.length) {
       throw syntaxError(text);
     }
     return args.map(({ type, value }, index) => {
-      const wanted = types2[index].replace("?", "");
+      const wanted = types3[index].replace("?", "");
       if (type === wanted || // A length or an angle may be a plain 0:
       type === "number" && value === 0 && wanted !== "number") {
         return value;
@@ -5622,7 +5628,7 @@ ${stack}` : ""));
         const list = getComponents(components, values);
         return then(
           natives.ask({ type: "prompt", title: String(title), components: list }),
-          (answer) => getValues2(list, answer, values)
+          (answer) => getValues2(flattenComponents(list), answer, values)
         );
       },
       // A prompt with one colour: the colour picked, or `null`.
@@ -5671,20 +5677,39 @@ ${stack}` : ""));
       const definition = components[name];
       const component = { name, ...toJSON(definition) };
       delete component.value;
-      let value = values?.[name] !== void 0 ? values[name] : definition.value;
-      if (typeof value?.toCSS === "function") {
-        value = value.toCSS(true);
-      }
-      component.value = toJSON(value);
-      component.type ??= // As Scriptographer read it from the definition:
-      "options" in component ? "list" : typeof definition.onClick === "function" ? "button" : typeof definition.onSelect === "function" ? "menu-entry" : typeof component.value === "number" ? "number" : typeof component.value === "boolean" ? "boolean" : "string";
-      if (component.type === "number" && typeof component.units === "string" && component.units !== "none") {
-        component.steppers ??= true;
+      if (isGroup(definition)) {
+        component.type = "group";
+        component.content = getComponents(definition.content, values);
+      } else {
+        let value = values?.[name] !== void 0 ? values[name] : definition.value;
+        if (typeof value?.toCSS === "function") {
+          value = value.toCSS(true);
+        }
+        component.value = toJSON(value);
+        component.type ??= // As Scriptographer read it from the definition:
+        "options" in component ? "list" : typeof definition.onClick === "function" ? "button" : typeof definition.onSelect === "function" ? "menu-entry" : typeof component.value === "number" ? "number" : typeof component.value === "boolean" ? "boolean" : "string";
+        if (component.type === "number" && typeof component.units === "string" && component.units !== "none") {
+          component.steppers ??= true;
+        }
       }
       return component;
     });
   }
   __name(getComponents, "getComponents");
+  function flattenComponents(list) {
+    return list.flatMap(
+      (component) => component.type === "group" ? flattenComponents(component.content) : [component]
+    );
+  }
+  __name(flattenComponents, "flattenComponents");
+  function findDefinition(components, name) {
+    for (const [key, definition] of Object.entries(components)) {
+      const found = key === name ? definition : isGroup(definition) && findDefinition(definition.content, name);
+      if (found) return found;
+    }
+    return null;
+  }
+  __name(findDefinition, "findDefinition");
   function getValue(component, value) {
     return component.type === "color" && typeof value === "string" ? new paper.Color(value) : value;
   }
@@ -5703,6 +5728,10 @@ ${stack}` : ""));
     }
   }
   __name(getValues2, "getValues");
+  function isGroup(definition) {
+    return definition?.type === "group" || definition?.type === void 0 && typeof definition?.content === "object";
+  }
+  __name(isGroup, "isGroup");
   function getTexts(args) {
     const [title, message] = args.length > 1 ? args : [defaultTitle, args[0] ?? ""];
     return { title: String(title), message: String(message) };
@@ -5725,12 +5754,12 @@ ${stack}` : ""));
     }
   }
   __name(pick, "pick");
-  function getPickerOptions(kind, { types: types2, path } = {}) {
+  function getPickerOptions(kind, { types: types3, path } = {}) {
     const options = {};
-    if (types2 && kind !== "chooseDirectory") {
+    if (types3 && kind !== "chooseDirectory") {
       const accepted = [];
       let acceptsAll = false;
-      for (const [description, extensions] of getTypes(types2)) {
+      for (const [description, extensions] of getTypes(types3)) {
         if (extensions.length) {
           accepted.push({
             description,
@@ -5759,11 +5788,11 @@ ${stack}` : ""));
     return options;
   }
   __name(getPickerOptions, "getPickerOptions");
-  function getTypes(types2) {
-    const entries = Array.isArray(types2) ? Array.from({ length: Math.ceil(types2.length / 2) }, (_3, i2) => [
-      types2[i2 * 2],
-      types2[i2 * 2 + 1] ?? types2[i2 * 2]
-    ]) : Object.entries(types2);
+  function getTypes(types3) {
+    const entries = Array.isArray(types3) ? Array.from({ length: Math.ceil(types3.length / 2) }, (_3, i2) => [
+      types3[i2 * 2],
+      types3[i2 * 2 + 1] ?? types3[i2 * 2]
+    ]) : Object.entries(types3);
     return entries.map(([label, patterns]) => [
       String(label),
       (Array.isArray(patterns) ? patterns : String(patterns).split(";")).map(
@@ -6962,8 +6991,8 @@ ${value}\r
     }
   }
   __name(getStart, "getStart");
-  function getFilters({ types: types2, excludeAcceptAllOption }) {
-    const filters = Array.from(types2 ?? [], ({ description, accept }) => {
+  function getFilters({ types: types3, excludeAcceptAllOption }) {
+    const filters = Array.from(types3 ?? [], ({ description, accept }) => {
       if (!accept) {
         throw new TypeError("Invalid file type: its accept is missing.");
       }
@@ -7083,7 +7112,7 @@ ${value}\r
   // src/artboards.js
   function setupArtboards({ Project, Rectangle }) {
     const { artboards } = natives;
-    const getEntries = /* @__PURE__ */ __name((project) => project.name ? JSON.parse(artboards.get(project)) : [], "getEntries");
+    const getEntries2 = /* @__PURE__ */ __name((project) => project.name ? JSON.parse(artboards.get(project)) : [], "getEntries");
     class Artboard {
       static {
         __name(this, "Artboard");
@@ -7092,13 +7121,13 @@ ${value}\r
         this.project = project;
         this._id = id;
       }
-      _getEntry(entries = getEntries(this.project)) {
+      _getEntry(entries = getEntries2(this.project)) {
         const entry = entries.find(({ id }) => id === this._id);
         if (entry) return entry;
         throw new TypeError("Invalid artboard: it was removed.");
       }
       get index() {
-        const entries = getEntries(this.project);
+        const entries = getEntries2(this.project);
         return entries.indexOf(this._getEntry(entries));
       }
       get name() {
@@ -7127,7 +7156,7 @@ ${value}\r
         return this._getEntry().locked;
       }
       remove() {
-        const entries = getEntries(this.project);
+        const entries = getEntries2(this.project);
         const { name, locked } = this._getEntry(entries);
         if (locked) {
           throw new Error(`Unable to remove '${name}': it is locked.`);
@@ -7142,7 +7171,7 @@ ${value}\r
     Object.defineProperties(Project.prototype, {
       artboards: {
         get() {
-          return getEntries(this).map(({ id }) => new Artboard(this, id));
+          return getEntries2(this).map(({ id }) => new Artboard(this, id));
         },
         configurable: true
       },
@@ -7271,9 +7300,11 @@ ${value}\r
   __name(setupShapes, "setupShapes");
 
   // src/effects.js
+  var types2 = /* @__PURE__ */ new Set();
   function watchEffects(Effect) {
     const { add, remove: remove2 } = Effect;
     Effect.add = function(effect) {
+      types2.add(effect.type);
       natives.effects.define(
         effect.type,
         effect.label,
@@ -7284,11 +7315,18 @@ ${value}\r
     };
     Effect.remove = function(effect) {
       const removed = remove2.call(this, effect);
-      if (removed) natives.effects.forget(effect.type);
+      if (removed) {
+        types2.delete(effect.type);
+        natives.effects.forget(effect.type);
+      }
       return removed;
     };
   }
   __name(watchEffects, "watchEffects");
+  function hasEffects() {
+    return types2.size > 0;
+  }
+  __name(hasEffects, "hasEffects");
   function applyEffect(scope, type, parameters, art, key) {
     const { Effect, EffectInstance, importJSON, project, settings } = scope;
     const { insertItems } = settings;
@@ -7309,28 +7347,44 @@ ${value}\r
   // src/overlay.js
   var overlay = null;
   function drawOverlay(project, matrix, width, height, pixelRatio) {
-    if (!project.hasDrawHandlers()) {
+    if (project.hasDrawHandlers()) {
+      overlay = drawScaled(
+        overlay,
+        width,
+        height,
+        pixelRatio,
+        (context) => project.draw(context, matrix, pixelRatio)
+      );
+      return getPixels(overlay);
+    } else {
       overlay = null;
       return null;
     }
-    width = Math.round(width * pixelRatio);
-    height = Math.round(height * pixelRatio);
-    if (overlay?.width !== width || overlay.height !== height) {
-      overlay = new OffscreenCanvas(width, height);
-    }
-    const ctx = overlay.getContext("2d");
-    ctx.save();
-    try {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-      ctx.scale(pixelRatio, pixelRatio);
-      project.draw(ctx, matrix, pixelRatio);
-    } finally {
-      ctx.restore();
-    }
-    return canvasSurface(overlay) ?? ctx.getImageData(0, 0, width, height);
   }
   __name(drawOverlay, "drawOverlay");
+  function drawScaled(canvas2, width, height, pixelRatio, draw) {
+    const pixelWidth = Math.round(width * pixelRatio);
+    const pixelHeight = Math.round(height * pixelRatio);
+    if (canvas2?.width !== pixelWidth || canvas2.height !== pixelHeight) {
+      canvas2 = new OffscreenCanvas(pixelWidth, pixelHeight);
+    }
+    const context = canvas2.getContext("2d");
+    context.save();
+    try {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, pixelWidth, pixelHeight);
+      context.scale(pixelRatio, pixelRatio);
+      draw(context);
+    } finally {
+      context.restore();
+    }
+    return canvas2;
+  }
+  __name(drawScaled, "drawScaled");
+  function getPixels(canvas2) {
+    return canvasSurface(canvas2) ?? canvas2.getContext("2d").getImageData(0, 0, canvas2.width, canvas2.height);
+  }
+  __name(getPixels, "getPixels");
 
   // src/dom-exception.js
   var constants = [
@@ -8134,27 +8188,53 @@ ${value}\r
       this.title = String(title);
       this.components = components;
       this.values = values && typeof values === "object" ? values : {};
-      for (const component of getComponents(components, this.values)) {
+      for (const component of flattenComponents(
+        getComponents(components, this.values)
+      )) {
         if (this.values[component.name] === void 0) {
           this.values[component.name] = getValue(component, component.value);
         }
+        if (component.type === "canvas") {
+          const definition = findDefinition(components, component.name);
+          definition.draw = () => {
+            definition.revision = (definition.revision ?? 0) + 1;
+          };
+        }
       }
-      this.#defaults = getComponents(components);
-      palettes.set(++lastId, { palette: this, reported: "" });
+      this.#defaults = flattenComponents(getComponents(components));
+      palettes.set(++lastId, {
+        palette: this,
+        scope: null,
+        reported: "",
+        canvases: /* @__PURE__ */ new Map()
+      });
     }
     // Every component's value back to the one it was defined with.
     reset() {
       for (const component of this.#defaults) {
         const value = getValue(component, component.value);
         this.values[component.name] = value;
-        this.components[component.name].value = value;
+        findDefinition(this.components, component.name).value = value;
       }
     }
   };
   defineInterfaces(Palette);
-  function takePalettes() {
+  function createPalette(scope) {
+    const Base = Palette;
+    return class Palette extends Base {
+      static {
+        __name(this, "Palette");
+      }
+      constructor(...args) {
+        super(...args);
+        palettes.get(lastId).scope = scope;
+      }
+    };
+  }
+  __name(createPalette, "createPalette");
+  function takePalettes(scope) {
     const changed = [];
-    for (const [id, entry] of palettes) {
+    for (const [id, entry] of getEntries(scope)) {
       const state = getState2(id, entry.palette);
       const text = JSON.stringify(state);
       if (entry.reported !== text) {
@@ -8165,29 +8245,58 @@ ${value}\r
     return changed;
   }
   __name(takePalettes, "takePalettes");
-  function hasPalettes() {
-    return palettes.size > 0;
+  function hasPalettes(scope) {
+    return getEntries(scope).length > 0;
   }
   __name(hasPalettes, "hasPalettes");
-  function handlePaletteEvent(id, type, name, value) {
+  function closePalettes(scope) {
+    for (const [id] of getEntries(scope)) palettes.delete(id);
+  }
+  __name(closePalettes, "closePalettes");
+  function handlePaletteEvent(scope, id, type, name, value) {
     const entry = palettes.get(id);
-    if (entry) {
+    if (entry?.scope === scope) {
       const { palette } = entry;
+      scope.activate();
       const { components, values } = palette;
-      const definition = components[name];
+      const definition = findDefinition(components, name);
       if (type === "change") {
-        const component = getComponents(components, values).find(
-          (component2) => component2.name === name
-        );
+        const component = flattenComponents(
+          getComponents(components, values)
+        ).find((component2) => component2.name === name);
         if (component) {
           value = getValue(component, value);
           values[name] = value;
+          if (definition.mixed) definition.mixed = false;
           entry.reported = JSON.stringify(getState2(id, palette));
           definition.name = name;
           definition.value = value;
           call(definition, "onChange", value);
           call(palette, "onChange", definition);
         }
+      } else if (type === "collapse") {
+        definition.collapsed = value;
+        entry.reported = JSON.stringify(getState2(id, palette));
+      } else if (type === "resize") {
+        const { width, height, pixelRatio } = value;
+        entry.canvases.set(name, {
+          ...entry.canvases.get(name),
+          width,
+          height,
+          pixelRatio
+        });
+      } else if (type === "pointer") {
+        const state = entry.canvases.get(name) ?? {};
+        const { x: x3, y: y2, modifiers, count } = value;
+        const pointerType = value.type === "move" && state.isPressed ? "drag" : value.type;
+        state.isPressed = value.type === "down" || pointerType === "drag";
+        entry.canvases.set(name, state);
+        call(definition, "onPointer", {
+          type: pointerType,
+          point: new paper.Point(x3, y2),
+          modifiers,
+          count
+        });
       } else if (type === "click") {
         call(definition, "onClick");
         call(definition, "onSelect");
@@ -8198,6 +8307,34 @@ ${value}\r
     }
   }
   __name(handlePaletteEvent, "handlePaletteEvent");
+  function takeCanvas(scope, id, name) {
+    const entry = palettes.get(id);
+    const state = entry?.scope === scope ? entry.canvases.get(name) : null;
+    if (state?.width) {
+      const { width, height, pixelRatio } = state;
+      const definition = findDefinition(entry.palette.components, name);
+      scope.activate();
+      state.canvas = drawScaled(
+        state.canvas,
+        width,
+        height,
+        pixelRatio,
+        (context) => call(definition, "onDraw", {
+          context,
+          size: new paper.Size(width, height),
+          pixelRatio
+        })
+      );
+      return getPixels(state.canvas);
+    } else {
+      return null;
+    }
+  }
+  __name(takeCanvas, "takeCanvas");
+  function getEntries(scope) {
+    return [...palettes].filter(([, entry]) => entry.scope === scope);
+  }
+  __name(getEntries, "getEntries");
   function getState2(id, palette) {
     const { title, components, values } = palette;
     return { id, title, components: getComponents(components, values) };
@@ -8209,18 +8346,43 @@ ${value}\r
   __name(call, "call");
 
   // src/modules.js
-  var modules = /* @__PURE__ */ new Map();
+  var modulesByScope = /* @__PURE__ */ new WeakMap();
   function getOptions3(scope, url, isPaperScript, handlerNames2) {
     return {
       url,
-      importModule: /* @__PURE__ */ __name((specifier, importer, attributes) => importModule(scope, specifier, importer, attributes), "importModule"),
+      // The modules that code imports statically have run by then, so this
+      // finds them, and loads those of dynamic `import()`s:
+      importModule: /* @__PURE__ */ __name((specifier, importer, attributes) => loadModule(scope, specifier, importer, attributes, /* @__PURE__ */ new Set()), "importModule"),
       evaluate: natives.evaluate,
       handlerNames: handlerNames2,
       paperFeatures: isPaperScript ? void 0 : { operatorOverloading: false }
     };
   }
   __name(getOptions3, "getOptions");
-  function importModule(scope, specifier, importer, attributes) {
+  function loadImports(scope, compiled, importer, loading) {
+    let result;
+    for (const { specifier, attributes } of compiled.imports) {
+      result = then2(
+        result,
+        () => loadModule(scope, specifier, importer, attributes, loading)
+      );
+    }
+    return result;
+  }
+  __name(loadImports, "loadImports");
+  function getKey(url, isPaperScript) {
+    return `${isPaperScript ? "paperscript" : "javascript"} ${url}`;
+  }
+  __name(getKey, "getKey");
+  function then2(value, callback) {
+    return typeof value?.then === "function" ? value.then(callback) : callback(value);
+  }
+  __name(then2, "then");
+  function clearModules(scope) {
+    modulesByScope.delete(scope);
+  }
+  __name(clearModules, "clearModules");
+  function loadModule(scope, specifier, importer, attributes, loading) {
     const fail = /* @__PURE__ */ __name((message) => {
       throw new Error(`import '${specifier}': ${message}`);
     }, "fail");
@@ -8237,9 +8399,17 @@ ${value}\r
       );
     }
     const isPaperScript = type ? type === "paperscript" : /\.pjs$/i.test(url.pathname);
-    const key = `${isPaperScript ? "paperscript" : "javascript"} ${url.href}`;
+    const key = getKey(url.href, isPaperScript);
+    if (loading.has(key)) {
+      fail("it imports itself, through its imports");
+    }
+    let modules = modulesByScope.get(scope);
+    if (!modules) {
+      modules = /* @__PURE__ */ new Map();
+      modulesByScope.set(scope, modules);
+    }
     if (modules.has(key)) {
-      return modules.get(key) ?? fail("it imports itself, through its imports");
+      return modules.get(key);
     }
     if (/^https?:$/.test(url.protocol)) natives.print(`import ${url.href}`);
     let source;
@@ -8248,43 +8418,101 @@ ${value}\r
     } catch (err) {
       fail(err.message);
     }
-    modules.set(key, null);
-    try {
-      const exports = scope.PaperScript.execute(
-        source,
-        scope,
-        getOptions3(scope, url.href, isPaperScript)
-      );
-      modules.set(key, exports);
-      return exports;
-    } catch (err) {
-      modules.delete(key);
-      throw err;
+    const options = getOptions3(scope, url.href, isPaperScript);
+    const compiled = scope.PaperScript.compile(source, options);
+    const exports = then2(
+      loadImports(scope, compiled, url.href, new Set(loading).add(key)),
+      () => scope.PaperScript.execute(compiled, scope, options)
+    );
+    modules.set(
+      key,
+      typeof exports?.then === "function" ? exports.then(
+        (exports2) => {
+          modules.set(key, exports2);
+          return exports2;
+        },
+        (err) => {
+          modules.delete(key);
+          throw err;
+        }
+      ) : exports
+    );
+    return modules.get(key);
+  }
+  __name(loadModule, "loadModule");
+
+  // src/timers.js
+  var timersByScope = /* @__PURE__ */ new WeakMap();
+  function createTimers(scope) {
+    const timers = { clearTimeout: /* @__PURE__ */ new Set(), cancelAnimationFrame: /* @__PURE__ */ new Set() };
+    timersByScope.set(scope, timers);
+    const start = /* @__PURE__ */ __name((set2, clear, isRepeating, callback, ...args) => {
+      if (typeof callback === "function") {
+        const ids = timers[clear];
+        const id = globalThis[set2](
+          (...values) => {
+            if (!isRepeating) ids.delete(id);
+            scope.activate();
+            callback(...values);
+          },
+          ...args
+        );
+        ids.add(id);
+        return id;
+      } else {
+        return globalThis[set2](callback, ...args);
+      }
+    }, "start");
+    const end = /* @__PURE__ */ __name((clear, id) => {
+      timers[clear].delete(id);
+      globalThis[clear](id);
+    }, "end");
+    return {
+      setTimeout: /* @__PURE__ */ __name((callback, ...args) => start("setTimeout", "clearTimeout", false, callback, ...args), "setTimeout"),
+      setInterval: /* @__PURE__ */ __name((callback, ...args) => start("setInterval", "clearTimeout", true, callback, ...args), "setInterval"),
+      requestAnimationFrame: /* @__PURE__ */ __name((callback) => start("requestAnimationFrame", "cancelAnimationFrame", false, callback), "requestAnimationFrame"),
+      clearTimeout: /* @__PURE__ */ __name((id) => end("clearTimeout", id), "clearTimeout"),
+      clearInterval: /* @__PURE__ */ __name((id) => end("clearTimeout", id), "clearInterval"),
+      cancelAnimationFrame: /* @__PURE__ */ __name((id) => end("cancelAnimationFrame", id), "cancelAnimationFrame")
+    };
+  }
+  __name(createTimers, "createTimers");
+  function hasTimers(scope) {
+    const timers = timersByScope.get(scope);
+    return !!timers && Object.values(timers).some((ids) => ids.size > 0);
+  }
+  __name(hasTimers, "hasTimers");
+  function clearTimers(scope) {
+    const timers = timersByScope.get(scope);
+    if (timers) {
+      for (const [clear, ids] of Object.entries(timers)) {
+        for (const id of ids) globalThis[clear](id);
+        ids.clear();
+      }
     }
   }
-  __name(importModule, "importModule");
+  __name(clearTimers, "clearTimers");
 
   // src/script.js
-  function setScript(file, directory, preferences) {
-    inject(globalThis, {
-      script: {
-        file: file ? new LocalFile2(file) : null,
-        directory: directory ? new LocalFile2(directory) : null,
-        keepAlive: false,
-        preferences: preferences ? paper.importJSON(preferences) : {}
-      }
-    });
+  function setScript(scope, file, directory, preferences) {
+    inject(
+      scope,
+      {
+        script: {
+          file: file ? new LocalFile2(file) : null,
+          directory: directory ? new LocalFile2(directory) : null,
+          preferences: preferences ? paper.importJSON(preferences) : {}
+        }
+      },
+      { enumerable: true }
+    );
   }
   __name(setScript, "setScript");
-  function getPreferences() {
-    const preferences = globalThis.script?.preferences;
+  function getPreferences(scope) {
+    const preferences = scope.script?.preferences;
     return preferences ? paper.exportJSON(preferences) : null;
   }
   __name(getPreferences, "getPreferences");
-  function keepsAlive() {
-    return globalThis.script?.keepAlive === true;
-  }
-  __name(keepsAlive, "keepsAlive");
   var handlerNames = [
     "onStartup",
     "onShutdown",
@@ -8293,30 +8521,89 @@ ${value}\r
     "onAppDeactivate",
     "onEditOptions"
   ];
-  var handlers = {};
+  var scripts = /* @__PURE__ */ new WeakMap();
   function executeScript(scope, source, url) {
-    const exported = scope.PaperScript.execute(
-      source,
-      scope,
-      getOptions3(scope, url, true, handlerNames)
+    let script = scripts.get(scope);
+    if (!script) {
+      script = { handlers: {}, listeners: {}, awaiting: 0 };
+      scripts.set(scope, script);
+      inject(
+        scope,
+        { Palette: createPalette(scope), ...createTimers(scope) },
+        { enumerable: true }
+      );
+    }
+    const options = getOptions3(scope, url, true, handlerNames);
+    const compiled = scope.PaperScript.compile(source, options);
+    const isRunning = /* @__PURE__ */ __name(() => scripts.get(scope) === script, "isRunning");
+    const exported = then2(
+      loadImports(scope, compiled, url, /* @__PURE__ */ new Set([getKey(url, true)])),
+      () => isRunning() && scope.PaperScript.execute(compiled, scope, options)
     );
     if (typeof exported?.then === "function") {
-      return exported.then((exported2) => {
-        Object.assign(handlers, exported2);
-      });
+      script.awaiting++;
+      return exported.then((exported2) => isRunning() && keepHandlers(scope, script, exported2)).finally(() => script.awaiting--);
     }
-    Object.assign(handlers, exported);
+    keepHandlers(scope, script, exported);
   }
   __name(executeScript, "executeScript");
-  function callHandler(name) {
-    const handler2 = handlers[name];
+  function keepHandlers(scope, script, exported) {
+    Object.assign(script.handlers, exported);
+    const { view: view2 } = scope;
+    const { listeners } = script;
+    for (const [name, type] of [
+      ["onFrame", "frame"],
+      ["onResize", "resize"]
+    ]) {
+      const handler2 = exported?.[name];
+      if (handler2) {
+        view2[name] = null;
+        if (listeners[type]) {
+          listeners[type].view.off(type, listeners[type].listener);
+        }
+        const listener = /* @__PURE__ */ __name(function(event) {
+          scope.activate();
+          return handler2.call(this, event);
+        }, "listener");
+        listeners[type] = { view: view2, listener };
+        view2.on(type, listener);
+      }
+    }
+  }
+  __name(keepHandlers, "keepHandlers");
+  function callHandler(scope, name) {
+    const handler2 = scripts.get(scope)?.handlers[name];
     if (typeof handler2 === "function") {
+      scope.activate();
       handler2();
       return true;
     }
     return false;
   }
   __name(callHandler, "callHandler");
+  function keepsRunning(scope) {
+    const script = scripts.get(scope);
+    return !!script && (script.awaiting > 0 || scope.tools.length > 0 || // A view removed with its project has no project:
+    Object.values(script.listeners).some(({ view: view2 }) => view2.project) || hasPalettes(scope) || hasTimers(scope));
+  }
+  __name(keepsRunning, "keepsRunning");
+  function stopScript(scope) {
+    try {
+      callHandler(scope, "onStop");
+    } finally {
+      clearTimers(scope);
+      closePalettes(scope);
+      for (const tool of [...scope.tools]) tool.remove();
+      for (const [type, { view: view2, listener }] of Object.entries(
+        scripts.get(scope)?.listeners ?? {}
+      )) {
+        view2.off(type, listener);
+      }
+      scripts.delete(scope);
+      clearModules(scope);
+    }
+  }
+  __name(stopScript, "stopScript");
 
   // src/storage.js
   var sessions = /* @__PURE__ */ new WeakMap();
@@ -10134,9 +10421,13 @@ ${value}\r
   }
   setupDialog(globalThis.Dialog ??= {});
   setupShapes(paper.Path);
-  inject(globalThis, { Palette });
-  Object.assign(natives, { takePalettes, hasPalettes, handlePaletteEvent });
-  Object.assign(natives, { watchEffects, applyEffect });
+  Object.assign(natives, {
+    takePalettes,
+    hasPalettes,
+    handlePaletteEvent,
+    takeCanvas
+  });
+  Object.assign(natives, { watchEffects, hasEffects, applyEffect });
   Object.assign(natives, { setupDocuments });
   Object.assign(natives, { setupArtboards, setupSwatches });
   Object.assign(natives, { drawOverlay });
@@ -10149,7 +10440,8 @@ ${value}\r
     callHandler,
     setScript,
     getPreferences,
-    keepsAlive
+    keepsRunning,
+    stopScript
   });
   Object.assign(natives, { formatError });
   function getSelection(project) {
