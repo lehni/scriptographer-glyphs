@@ -57,25 +57,30 @@ static const NSUInteger maxDepth = 8;
 
 @end
 
-// A row of the tree: running scripts have their name in the accent colour,
-// but not when selected, on the accent colour.
+// A row of the tree: scripts have a button that runs them, or stops them while
+// they run, in the accent colour, but not when selected, on the accent colour.
 @interface SGScriptCellView : NSTableCellView
+@property (nonatomic) NSButton *button;
 @property (nonatomic) BOOL isRunning;
-- (void)updateColors;
+- (void)updateButton;
 @end
 
 @implementation SGScriptCellView
 
 - (void)setBackgroundStyle:(NSBackgroundStyle)style {
 	[super setBackgroundStyle:style];
-	[self updateColors];
+	[self updateButton];
 }
 
-- (void)updateColors {
+- (void)updateButton {
 	BOOL isSelected = self.backgroundStyle == NSBackgroundStyleEmphasized;
-	NSColor *accent = isSelected ? nil : NSColor.controlAccentColor;
-	self.textField.textColor = self.isRunning && accent ? accent
-			: NSColor.labelColor;
+	NSString *toolTip = self.isRunning ? @"Stop Script" : @"Execute Script";
+	self.button.image = [NSImage imageWithSystemSymbolName:
+			self.isRunning ? @"stop.fill" : @"play.fill"
+			accessibilityDescription:toolTip];
+	self.button.toolTip = toolTip;
+	self.button.contentTintColor = isSelected ? nil : self.isRunning
+			? NSColor.controlAccentColor : NSColor.tertiaryLabelColor;
 }
 
 @end
@@ -352,6 +357,16 @@ static const NSUInteger maxDepth = 8;
 		[[SGRuntime sharedRuntime] runScriptAtURL:url];
 }
 
+// Runs or stops the script of a row's button, which needn't be selected:
+- (void)toggleScript:(NSButton *)button {
+	NSURL *url = [_outlineView itemAtRow:[_outlineView rowForView:button]];
+	SGRuntime *runtime = [SGRuntime sharedRuntime];
+	if ([runtime isScriptRunningAtURL:url])
+		[runtime stopScriptAtURL:url];
+	else
+		[runtime runScriptAtURL:url];
+}
+
 // Stops every script and the console, as VectorCraft's Stop does:
 - (void)stopScripts:(id)sender {
 	[[SGRuntime sharedRuntime] stopAllScripts];
@@ -402,12 +417,6 @@ static const NSUInteger maxDepth = 8;
 		[self reloadScripts];
 		[self selectPath:url.path];
 	}
-}
-
-- (void)stopScript:(id)sender {
-	NSURL *url = [self selectedScript];
-	if (url)
-		[[SGRuntime sharedRuntime] stopScriptAtURL:url];
 }
 
 // Renames in place, as the Finder does: the row's name becomes editable,
@@ -729,8 +738,6 @@ static const NSUInteger maxDepth = 8;
 	};
 	if (script) {
 		add(@"Run", @selector(runScript:));
-		if ([[SGRuntime sharedRuntime] isScriptRunningAtURL:script])
-			add(@"Stop", @selector(stopScript:));
 		add(@"Edit", @selector(editScript:));
 		add(@"Reveal in Finder", @selector(revealItem:));
 		add(@"Rename…", @selector(renameItem:));
@@ -780,7 +787,9 @@ static const NSUInteger maxDepth = 8;
 		NSImageView *image = [[NSImageView alloc] init];
 		NSTextField *field = [NSTextField labelWithString:@""];
 		field.lineBreakMode = NSLineBreakByTruncatingTail;
-		for (NSView *view in @[image, field]) {
+		NSButton *button = [self buttonWithSymbol:@"play.fill"
+				toolTip:@"Execute Script" action:@selector(toggleScript:)];
+		for (NSView *view in @[image, field, button]) {
 			view.translatesAutoresizingMaskIntoConstraints = NO;
 			[cell addSubview:view];
 			[view.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor]
@@ -788,17 +797,22 @@ static const NSUInteger maxDepth = 8;
 		}
 		cell.imageView = image;
 		cell.textField = field;
+		cell.button = button;
 		[image.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor]
 				.active = YES;
 		[image.widthAnchor constraintEqualToConstant:16].active = YES;
 		[field.leadingAnchor constraintEqualToAnchor:image.trailingAnchor
 				constant:4].active = YES;
 		[field.trailingAnchor constraintLessThanOrEqualToAnchor:
-				cell.trailingAnchor].active = YES;
+				button.leadingAnchor].active = YES;
+		[button.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor]
+				.active = YES;
+		// Its image alone would leave little to click on:
+		[button.heightAnchor constraintEqualToAnchor:cell.heightAnchor]
+				.active = YES;
 	}
-	SGRuntime *runtime = [SGRuntime sharedRuntime];
 	NSString *symbol;
-	cell.isRunning = NO;
+	BOOL isScript = NO;
 	if ([item isKindOfClass:[SGFolder class]]) {
 		cell.textField.stringValue = [item name];
 		symbol = [item isSealed] ? @"lock" : @"folder";
@@ -809,13 +823,15 @@ static const NSUInteger maxDepth = 8;
 		// Scripts with their extension, as Scriptographer lists them:
 		NSURL *url = item;
 		cell.textField.stringValue = url.lastPathComponent;
+		isScript = YES;
+		cell.isRunning = [[SGRuntime sharedRuntime] isScriptRunningAtURL:url];
 		// Tool scripts have a pencil:
-		cell.isRunning = [runtime isScriptRunningAtURL:url];
 		symbol = [self isTool:url] ? @"pencil" : @"doc";
 	}
 	cell.imageView.image = [NSImage imageWithSystemSymbolName:symbol
 			accessibilityDescription:nil];
-	[cell updateColors];
+	cell.button.hidden = !isScript;
+	[cell updateButton];
 	return cell;
 }
 
