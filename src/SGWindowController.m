@@ -183,10 +183,26 @@ static const NSUInteger maxDepth = 8;
 
 #pragma mark - Folders
 
-// The folders that show, in their order:
+- (SGFolder *)folderAtPath:(NSString *)path {
+	for (SGFolder *folder in _folders) {
+		if ([folder.url.path isEqualToString:path])
+			return folder;
+	}
+	return nil;
+}
+
+// The folders that show, in their order, the same objects across reloads, so
+// the tree keeps what's open:
 - (NSArray<SGFolder *> *)loadFolders {
-	return [[SGScriptFolders load] filteredArrayUsingPredicate:
-			[NSPredicate predicateWithFormat:@"isVisible == YES"]];
+	NSMutableArray *folders = [NSMutableArray array];
+	for (SGFolder *loaded in [SGScriptFolders load]) {
+		if (loaded.isVisible) {
+			SGFolder *folder = [self folderAtPath:loaded.url.path] ?: loaded;
+			folder.name = loaded.name;
+			[folders addObject:folder];
+		}
+	}
+	return folders;
 }
 
 - (NSURL *)itemForURL:(NSURL *)url {
@@ -262,11 +278,7 @@ static const NSUInteger maxDepth = 8;
 }
 
 - (void)selectPath:(NSString *)path {
-	id item = _items[path];
-	for (SGFolder *folder in _folders) {
-		if ([folder.url.path isEqualToString:path])
-			item = folder;
-	}
+	id item = (id)[self folderAtPath:path] ?: _items[path];
 	if (!item)
 		return;
 	// Its folders open:
@@ -274,11 +286,7 @@ static const NSUInteger maxDepth = 8;
 	for (NSURL *url = [item isKindOfClass:[NSURL class]]
 				? [item URLByDeletingLastPathComponent] : nil;
 			url.path.length > 1; url = url.URLByDeletingLastPathComponent) {
-		id parent = _items[url.path];
-		for (SGFolder *folder in _folders) {
-			if ([folder.url.path isEqualToString:url.path])
-				parent = folder;
-		}
+		id parent = (id)[self folderAtPath:url.path] ?: _items[url.path];
 		if (parent)
 			[parents insertObject:parent atIndex:0];
 	}

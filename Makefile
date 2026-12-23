@@ -30,13 +30,14 @@ $(BUNDLE): $(SOURCES) $(wildcard src/*.h) js/glyphs.js vendor/acorn.js \
 	cp -R examples $(BUNDLE)/Contents/Resources/Examples
 
 test: build/components.test build/url.test build/color.test build/font.test \
-		build/script/script.test
+		build/script/script.test build/script/panel.test
 	node --test test/*.test.cjs
 	build/components.test
 	build/url.test test
 	build/color.test
 	build/font.test
 	HOME="$(CURDIR)/build/home" build/script/script.test
+	CFFIXED_USER_HOME="$(CURDIR)/build/home" build/script/panel.test
 
 build/components.test: test/components.test.m src/SGComponentsView.m \
 		src/SGComponentsView.h
@@ -70,6 +71,13 @@ build/script/script.test: test/script.test.m $(SOURCES) $(wildcard src/*.h) \
 		-Wl,-rpath,"$(GLYPHS)" $(FRAMEWORKS) test/script.test.m \
 		$(filter-out src/SGScriptTool.m src/SGWindowController.m \
 			src/SGConsoleController.m src/SGPanelController.m,$(SOURCES)) -o $@
+
+# The panel, with the examples next to it, as in the plugin's bundle:
+build/script/panel.test: test/panel.test.m build/script/script.test
+	rm -rf build/script/Examples
+	cp -R examples build/script/Examples
+	clang -fobjc-arc -fmodules -mmacosx-version-min=12.0 -Wall -F "$(GLYPHS)" \
+		-Wl,-rpath,"$(GLYPHS)" $(FRAMEWORKS) test/panel.test.m $(SOURCES) -o $@
 
 # WPT's OffscreenCanvas tests, from VectorCraft's corpus, against the
 # failures VectorCraft expects (a copy of its tests/wpt-expected-failures.txt):
