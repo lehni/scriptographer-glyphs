@@ -133,14 +133,14 @@ function getSkeleton() {
 // app shows its points and handles, and the tool draws only the stops:
 function edit(path) {
 	if (skeleton && skeleton !== path) {
-		skeleton.onDraw = null;
+		skeleton.onDrawSelection = null;
 		skeleton.fullySelected = false;
 	}
 	skeleton = path;
 	selected = null;
 	if (path) {
 		loadStops(path);
-		path.onDraw = drawStops;
+		path.onDrawSelection = drawStops;
 		path.fullySelected = true;
 	}
 	updatePalette();
@@ -254,8 +254,8 @@ function drawMarker(ctx, matrix, pen, stop, isSelected) {
 	drawSquare(center + minor, size * 2 / 3, angle);
 }
 
-// The skeleton's draw handler: the context is in the skeleton's coordinates,
-// and the markers draw in the view's points, with the matrix to them:
+// The skeleton's selection draw handler, as the stops aren't part of the
+// artwork: the context is in the view's points, with the matrix to them:
 function drawStops(event) {
 	var ctx = event.context,
 		matrix = event.matrix;
@@ -263,7 +263,6 @@ function drawStops(event) {
 	if (!getSkeleton())
 		return;
 	loadStops(skeleton);
-	matrix.inverted().applyToContext(ctx);
 	if (values.showStops) {
 		(skeleton.strokeProfile || []).forEach(function(stop, index) {
 			drawMarker(ctx, matrix, getPen(stop.offset, getFullStop(stop)),
