@@ -108,7 +108,7 @@ function getProfile(item) {
 // segments, so they follow when the app reshapes it:
 function getStops(path) {
 	return (path.strokeProfile || []).map(function(stop) {
-		return stop.exportJSON({ asString: false });
+		return stop.toJSON();
 	});
 }
 

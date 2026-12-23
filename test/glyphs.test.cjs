@@ -483,3 +483,31 @@ test('interactive effects draw during interactions', () => {
   assert.deepStrictEqual(output, [])
   assert.deepStrictEqual(plain(layer.paths[0].nodes), [5, 0, LINE, 0, 15, 0, LINE, 0])
 })
+
+test('Stroke Profile makes drawn paths skeletons, and changes their stops', () => {
+  const { layer, output, Scriptographer, execute } = createGlyphs([])
+  const file = 'examples/Tools/Stroke Profile.js'
+  execute(fs.readFileSync(path.join(root, file), 'utf8'), file)
+  const drag = points => {
+    Scriptographer.mouse('mousedown', ...points[0], {})
+    for (const point of points.slice(1))
+      Scriptographer.mouse('mousemove', ...point, {})
+    Scriptographer.mouse('mouseup', ...points.at(-1), {})
+  }
+  const getStops = () => JSON.parse(layer.paths[0].effects)[0].parameters.stops
+  drag([[0, 0], [100, 0], [200, 0], [300, 0]])
+  assert.deepStrictEqual(output, [])
+  assert.strictEqual(layer.paths.length, 1)
+  const stops = getStops()
+  // The width handle of the second stop, at the end of its pen:
+  const x = stops[1].index * 300
+  const radius = 60 * stops[1].width / 2
+  const angle = -35 * Math.PI / 180
+  const handle = scale => [
+    x + Math.cos(angle) * radius * scale, -Math.sin(angle) * radius * scale
+  ]
+  drag([handle(1), handle(2)])
+  assert.deepStrictEqual(output, [])
+  assert.strictEqual(layer.paths.length, 1)
+  assert.ok(Math.abs(getStops()[1].width - stops[1].width * 2) < 0.05)
+})
