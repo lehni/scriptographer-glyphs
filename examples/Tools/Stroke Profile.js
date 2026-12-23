@@ -120,11 +120,12 @@ function loadStops(path) {
 		path.strokeProfile = stops;
 }
 
-// The skeleton that the tool edits, letting go of it once the app removed it
-// or its effect, or left it without curves to measure, as when expanding it:
+// The skeleton that the tool edits, letting go of it once the app shows another
+// project, removed it or its effect, or left it without curves to measure, as
+// when expanding it:
 function getSkeleton() {
-	if (skeleton && (!skeleton.isInserted() || !getProfile(skeleton)
-			|| !skeleton.curves.length))
+	if (skeleton && (skeleton.project !== project || !skeleton.isInserted()
+			|| !getProfile(skeleton) || !skeleton.curves.length))
 		edit(null);
 	return skeleton;
 }

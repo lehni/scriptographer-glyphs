@@ -564,3 +564,26 @@ test('the first drag in another layer is complete', () => {
   Scriptographer.mouse('mouseup', 10, 0, {})
   assert.deepStrictEqual(output, ['down 0', 'drag 10', 'up 10'])
 })
+
+test('Stroke Profile lets go of its skeleton in another layer', () => {
+  const { layer, activate, output, Scriptographer, execute } = createGlyphs([])
+  const file = 'examples/Tools/Stroke Profile.js'
+  execute(fs.readFileSync(path.join(root, file), 'utf8'), file)
+  const draw = () => {
+    Scriptographer.mouse('mousedown', 0, 0, {})
+    for (const x of [100, 200, 300])
+      Scriptographer.mouse('mousemove', x, 0, {})
+    Scriptographer.mouse('mouseup', 300, 0, {})
+  }
+  draw()
+  const { nodes, effects } = plain(layer.paths[0])
+  // The same drag in another layer starts at a stop of the first skeleton:
+  const other = { key: 2, paths: [] }
+  activate(other)
+  draw()
+  assert.deepStrictEqual(output, [])
+  assert.strictEqual(other.paths.length, 1)
+  assert.ok(other.paths[0].effects)
+  assert.deepStrictEqual(plain(layer.paths[0].nodes), nodes)
+  assert.strictEqual(layer.paths[0].effects, effects)
+})
