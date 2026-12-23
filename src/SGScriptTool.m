@@ -125,13 +125,6 @@ static NSMutableDictionary<NSString *, Class> *buttonClasses;
 	return controllers;
 }
 
-+ (GSWindowController *)currentWindowController {
-	GSDocument *document = (GSDocument *)
-			[[NSDocumentController sharedDocumentController] currentDocument];
-	return [document isKindOfClass:[GSDocument class]]
-			? document.windowController : nil;
-}
-
 // Through Glyphs' list of tool classes, which windows opened later use too,
 // and its reload of each window's tools, which rebuilds the toolbar from them:
 + (void)updateButtons {
@@ -170,12 +163,14 @@ static NSMutableDictionary<NSString *, Class> *buttonClasses;
 		[controller reloadToolPlugins:added];
 	}
 	// As the Script tool was when its script ran:
-	if (added.count)
-		[[self currentWindowController] setToolForClass:added.lastObject];
+	if (added.count) {
+		[[SGRuntime sharedRuntime].currentWindowController
+				setToolForClass:added.lastObject];
+	}
 }
 
 + (SGScript *)activeScript {
-	id tool = [self currentWindowController].selectedTool;
+	id tool = [SGRuntime sharedRuntime].currentWindowController.selectedTool;
 	return [tool isKindOfClass:self] ? [tool toolScript] : nil;
 }
 

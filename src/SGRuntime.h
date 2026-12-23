@@ -5,7 +5,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-@class GSLayer, SGScript;
+@class GSLayer, GSWindowController, SGScript;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -23,8 +23,11 @@ NS_ASSUME_NONNULL_BEGIN
 // Called when a script's work fails, after its error is printed:
 @property (nonatomic, copy, nullable) void (^failureHandler)(void);
 // The layer of the Script tool while it handles an event, in place of the
-// active layer of the current document:
+// active layer of the current window:
 @property (nonatomic, weak, nullable) GSLayer *toolLayer;
+// The font window in front, also while Glyphs is in the background:
+@property (nonatomic, readonly, nullable)
+		GSWindowController *currentWindowController;
 // Counts the edits written to Glyphs, for the tool's undo steps:
 @property (nonatomic, readonly) NSUInteger editCount;
 // How long a script works before it's asked about, in seconds (5):

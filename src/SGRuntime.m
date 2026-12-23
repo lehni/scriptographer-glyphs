@@ -90,14 +90,19 @@
 	return key;
 }
 
+// Not by `currentDocument`, which is nil while Glyphs is in the background,
+// where scripts go on running:
+- (GSWindowController *)currentWindowController {
+	for (NSWindow *window in NSApp.orderedWindows) {
+		if (window.visible && [window.windowController
+				isKindOfClass:[GSWindowController class]])
+			return window.windowController;
+	}
+	return nil;
+}
+
 - (GSLayer *)activeLayer {
-	if (_toolLayer)
-		return _toolLayer;
-	GSDocument *document = (GSDocument *)
-			[[NSDocumentController sharedDocumentController] currentDocument];
-	return [document isKindOfClass:[GSDocument class]]
-			? document.windowController.activeLayer
-			: nil;
+	return _toolLayer ?: [self currentWindowController].activeLayer;
 }
 
 // Where paths keep the scripts' `item.data` and `item.effects`, as JSON,
@@ -607,10 +612,7 @@ static NSString *const effectsOutputKey = @"com.scriptographer.effectsOutput";
 }
 
 - (void)redrawView {
-	GSDocument *document = (GSDocument *)
-			[[NSDocumentController sharedDocumentController] currentDocument];
-	if ([document isKindOfClass:[GSDocument class]])
-		[document.windowController.activeEditViewController redraw];
+	[[self currentWindowController].activeEditViewController redraw];
 }
 
 @end
