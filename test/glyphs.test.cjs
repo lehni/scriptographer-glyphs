@@ -12,16 +12,24 @@ const LINE = 1, CURVE = 35, QCURVE = 36, OFF = 65
 
 function createGlyphs(paths) {
   const layer = { key: 1, paths }
+  const layers = { 1: layer }
+  let activeLayer = layer
+  // Makes another layer the active one, or none:
+  const activate = layer => {
+    activeLayer = layer
+    if (layer)
+      layers[layer.key] = layer
+  }
   let nextKey = 100
   const output = []
   const failures = []
   const natives = {
-    getLayer: () => ({
-      key: layer.key,
-      paths: layer.paths.map(p => ({ selection: [], ...p, nodes: [...p.nodes] }))
+    getLayer: () => activeLayer && ({
+      key: activeLayer.key,
+      paths: activeLayer.paths.map(p => ({ selection: [], ...p, nodes: [...p.nodes] }))
     }),
     setPaths(layerKey, edits) {
-      assert.strictEqual(layerKey, layer.key)
+      const layer = layers[layerKey]
       const keys = []
       for (const edit of edits) {
         const index = layer.paths.findIndex(p => p.key === edit.key)
@@ -54,6 +62,7 @@ function createGlyphs(paths) {
     },
     // Effect output goes beneath its path, as `effectOf` its key:
     setEffectOutput(key, input, outputs) {
+      const layer = activeLayer
       layer.paths = layer.paths.filter(p => p.effectOf !== key)
       const path = layer.paths.find(p => p.key === key)
       path.effectsInput = input
@@ -63,6 +72,7 @@ function createGlyphs(paths) {
       layer.effectOutputs = (layer.effectOutputs || 0) + 1
     },
     setSelection(layerKey, selection) {
+      const layer = layers[layerKey]
       for (const path of layer.paths)
         path.selection = selection[path.key] ? [...selection[path.key]] : []
       layer.selections = (layer.selections || 0) + 1
@@ -90,8 +100,8 @@ function createGlyphs(paths) {
     Scriptographer.execute(source, file, scriptographer.executeScript)
   const keepsRunning = () => scriptographer.keepsRunning(scope)
   return {
-    layer, output, failures, natives: scriptographer, Scriptographer, scope,
-    execute, keepsRunning
+    layer, activate, output, failures, natives: scriptographer, Scriptographer,
+    scope, execute, keepsRunning
   }
 }
 
@@ -510,4 +520,47 @@ test('Stroke Profile makes drawn paths skeletons, and changes their stops', () =
   assert.deepStrictEqual(output, [])
   assert.strictEqual(layer.paths.length, 1)
   assert.ok(Math.abs(getStops()[1].width - stops[1].width * 2) < 0.05)
+})
+
+test('scripts see the project and view of the active layer', () => {
+  const { layer, activate, output, Scriptographer, execute } = createGlyphs([])
+  // The script starts without a layer, as in the background:
+  activate(null)
+  execute(`
+    function onMouseDown() {
+      print(project === paper.project, view === paper.view,
+          project.activeLayer.children.length)
+    }
+  `)
+  const click = () => {
+    Scriptographer.mouse('mousedown', 0, 0, {})
+    Scriptographer.mouse('mouseup', 0, 0, {})
+  }
+  const nodes = [0, 0, LINE, 0, 10, 0, LINE, 0]
+  layer.paths = [{ key: 10, closed: false, nodes }]
+  activate(layer)
+  click()
+  activate({
+    key: 2,
+    paths: [
+      { key: 20, closed: false, nodes },
+      { key: 21, closed: false, nodes }
+    ]
+  })
+  click()
+  assert.deepStrictEqual(output, ['true true 1', 'true true 2'])
+})
+
+test('the first drag in another layer is complete', () => {
+  const { activate, output, Scriptographer, execute } = createGlyphs([])
+  execute(`
+    function onMouseDown(event) { print('down', event.point.x) }
+    function onMouseDrag(event) { print('drag', event.point.x) }
+    function onMouseUp(event) { print('up', event.point.x) }
+  `)
+  activate({ key: 2, paths: [] })
+  Scriptographer.mouse('mousedown', 0, 0, {})
+  Scriptographer.mouse('mousemove', 10, 0, {})
+  Scriptographer.mouse('mouseup', 10, 0, {})
+  assert.deepStrictEqual(output, ['down 0', 'drag 10', 'up 10'])
 })

@@ -657,11 +657,13 @@ var Scriptographer = new function() {
     // The API for the plugin
 
     function dispatch(callback) {
-        var view = scope && scope.project && scope.project.view;
-        if (view)
+        if (scope && scope.project) {
             invoke(function() {
-                callback(view);
+                // The active layer's view, which bind() may only just have
+                // switched to:
+                callback(scope.project.view);
             });
+        }
     }
 
     return {
@@ -670,6 +672,9 @@ var Scriptographer = new function() {
         // which tells it the effects that the script defines:
         setup: function(watchEffects) {
             scope = new paper.PaperScope();
+            // So that `project` and `view` in scripts are always the active
+            // layer's, not the ones that the script started with:
+            scope.install(self);
             scope._glyphsProjects = {};
             watchEffects(scope.Effect);
             return scope;
